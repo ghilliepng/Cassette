@@ -103,6 +103,7 @@ import cassette  # noqa: E402
 
 saved = []
 cassette.save_config = lambda cfg: saved.append(dict(cfg))
+cassette.log = lambda msg: None  # not the real app's log
 cassette.install_addon = lambda addon_dir: ""  # (the source checkout ships no built addon)
 
 

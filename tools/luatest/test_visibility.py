@@ -118,6 +118,21 @@ case("a newer app out: the Update app button shows, and updates the app",
      'assert(Cassette.news.update.shown); assert(Cassette.news.appLine.text:find("0.2.0")); '
      'Cassette.news.update.scripts.OnClick(Cassette.news.update); assert(s.appUpdating == "0.2.0"); '
      'assert(not Cassette.news.update.shown); assert(Cassette.news.appLine.text:find("Updating"))')
+UPDATING = ('_mock_update(6); local s = Cassette.state; s.connected, s.appNewest, s.appVersion = true, "0.2.1", "0.2.0"; '
+            'Cassette:UpdateApp(); assert(s.appUpdating == "0.2.1"); '
+            '_mock_update(1); record(true); ')   # the old app answers the command first
+case("after Update app: the new app's hello, with no song change, ends 'Updating'",
+     '{ setupDone = true, shown = true }',
+     UPDATING + '_mock_update(5); record(true); _mock_update(10); '
+     'assert(not s.appUpdating, "still updating"); assert(s.appVersion == "0.2.1"); '
+     'assert(not Cassette.news.appLine.shown, "still says it")')
+case("...only the old app's answer: still 'Updating' for a while, not 'updated'",
+     '{ setupDone = true, shown = true }',
+     UPDATING + '_mock_update(20); assert(s.appUpdating == "0.2.1"); assert(Cassette.news.appLine.shown)')
+case("...no word from a new app for 90 s: offered again",
+     '{ setupDone = true, shown = true }',
+     UPDATING + '_mock_update(95); assert(not s.appUpdating); assert(s.appNewest == "0.2.1"); '
+     'assert(Cassette.news.update.shown)')
 case("its Options button opens the options",
      '{ setupDone = true, shown = true }',
      '_mock_update(6); local kids = CassetteNews.children or {}; Cassette.news:Hide(); Cassette:ToggleOptions(); '

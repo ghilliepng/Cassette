@@ -169,9 +169,6 @@ function JB:ApplyRecord(v)
   s.position = v[3] + (s.playing and age or 0)
   if s.duration > 0 and s.position > s.duration then s.position = s.duration end
   s.anchor = GetTime()
-  if s.appUpdating and GetTime() - s.appUpdateAt > 15 then   -- the new app is answering by now
-    s.appVersion, s.appUpdating = s.appUpdating, nil
-  end
   if not self.appInfoAsked then   -- first word from the app: which version is it?
     self.appInfoAsked = true
     C_Timer.After(2, function() safely("app version", self.ReadAppInfo, self, 1) end)
@@ -280,6 +277,27 @@ function JB:AppNews()
   if self.RefreshOptionsStatus then self:RefreshOptionsStatus() end
 end
 
+-- After Update app: the new app restarts in a few seconds and says hello (a record). The old one
+-- may answer the command first (within ~2 s), so only a record from later counts. No word for
+-- 90 s: the update didn't happen (the app says why by the clock), so offer it again.
+JB.APP_RESTART, JB.APP_UPDATE_WAIT = 4, 90
+function JB:CheckAppUpdate()
+  local s = self.state
+  if not s.appUpdating then return end
+  local version = s.appUpdating
+  if s.anchor and s.anchor > s.appUpdateAt + self.APP_RESTART then
+    s.appVersion, s.appUpdating = version, nil
+    self:Print(("app: updated to %s."):format(version))
+  elseif GetTime() - s.appUpdateAt > self.APP_UPDATE_WAIT then
+    s.appNewest, s.appUpdating = version, nil
+    self:Print("app: the update didn't finish. The Cassette icon by the clock says more.")
+  else
+    C_Timer.After(3, function() safely("app update", self.CheckAppUpdate, self) end)
+    return
+  end
+  if self.RefreshOptionsStatus then self:RefreshOptionsStatus() end
+end
+
 -- /cassette update, or Update app in the options: the app downloads and installs its new
 -- version, and restarts. The music and the game carry on.
 function JB:UpdateApp()
@@ -288,6 +306,7 @@ function JB:UpdateApp()
     s.appUpdating, s.appNewest, s.appUpdateAt = s.appNewest, nil, GetTime()
     self:Command("UPDATE")
     self:Print(("app: updating to %s. It restarts by itself in a few seconds."):format(s.appUpdating))
+    C_Timer.After(8, function() safely("app update", self.CheckAppUpdate, self) end)
   elseif s.appUpdating then
     self:Print("app: updating.")
   elseif s.appOld then

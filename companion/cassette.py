@@ -31,7 +31,7 @@ import updates   # noqa: E402
 import web       # noqa: E402
 import wowfind   # noqa: E402
 
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA", HERE), "Cassette")
 OLD_NAME = "Jukebox"  # the working name before release: its data and autostart are carried over
 CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
@@ -708,6 +708,11 @@ class Companion:
             if self.live.restore_session():  # restarted while WoW was running: pick up where we were
                 # the looks too: the game only says when they change
                 self.browser.set_look(self.live.accent, self.live.ui_font, self.live.look)
+                # and say hello: the music may not change for a while, and the game waits to hear
+                # from us after an update. (If the music app's first news came before the session
+                # was back, it was dropped; if it hasn't come yet, it publishes when it does.)
+                if self.live.player is not None:
+                    self.live.publish()
         self.linked = True
         self.tell_game_versions()
         self.strip.start()
