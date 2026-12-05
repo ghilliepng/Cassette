@@ -55,6 +55,9 @@ The app doesn't read or change the game's memory, inject anything, or press keys
    the addon from CurseForge or Wago.
 5. Start WoW, or type `/reload` if it's already open. A short setup window walks you through the rest.
 
+If the app says it couldn't find WoW Forever, start the game and it finds it then, or choose
+**Find WoW Forever...** in the tray icon's menu and pick your World of Warcraft folder.
+
 To remove Cassette, uninstall it from Windows Settings > Apps like any other program.
 
 ### Updates

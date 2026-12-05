@@ -29,8 +29,9 @@ import spotify   # noqa: E402
 import strip     # noqa: E402
 import updates   # noqa: E402
 import web       # noqa: E402
+import wowfind   # noqa: E402
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA", HERE), "Cassette")
 OLD_NAME = "Jukebox"  # the working name before release: its data and autostart are carried over
 CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
@@ -62,18 +63,15 @@ def log(msg):
             pass
 
 
+def addon_dir_in(forever):
+    return os.path.join(forever, "Interface", "AddOns", ADDON)
+
+
 def find_addon_dir():
-    """Where the addon lives in WoW Forever: the WoW install found from the registry, the
-    usual folders, or Battle.net's. '' if WoW Forever isn't installed."""
-    try:
-        import casc
-        root = casc.find_wow_root(FLAVOR)
-    except Exception:
-        return ""
-    flavor = os.path.join(root, FLAVOR)
-    if not os.path.isdir(flavor):
-        return ""
-    return os.path.join(flavor, "Interface", "AddOns", ADDON)
+    """Where the addon lives in WoW Forever, wherever the game was installed (wowfind). '' if
+    WoW Forever isn't found."""
+    forever = wowfind.find_forever()
+    return addon_dir_in(forever) if forever else ""
 
 
 def _toc_version(folder):
@@ -246,6 +244,9 @@ class Companion:
         self.update = None        # a newer release (updates.Release), once one is found
         self.update_told = None   # the version the tray last announced
         self.updating = False
+        self.linked = False       # the addon's folder is known and there: talking to the game
+        self.look_again = threading.Event()  # wakes the search for the game (a folder was chosen)
+        self.install_error = None
 
     def open_setup(self):
         connect_window.open_setup(self.web, log, self.on_spotify_account)
@@ -294,7 +295,7 @@ class Companion:
         except Exception as e:
             log(f"can't read the game's fonts ({e})")
             return
-        flavor = os.path.basename(self.game_root())
+        flavor = self.game_root()  # the whole path: the game may be anywhere (casc.find_wow_root)
         got = []
         for name in self.GAME_FONTS:
             try:
@@ -457,6 +458,8 @@ class Companion:
     # -- new versions (updates.py) --
     def tell_game_versions(self):
         """This app's version and the newest one found (0: none) go to the game (live: app_0/1)."""
+        if not self.linked:
+            return
         newest = self.update.version if self.update else None
         try:
             self.live.set_app_info(updates.code(updates.parse(VERSION)), updates.code(newest))
@@ -604,27 +607,95 @@ class Companion:
                 self.mixer.do("set_duck", 100)
 
     def start(self):
+        for th in (self.spotify, self.mixer):  # music control works without the game too
+            th.start()
+        threading.Thread(target=self.update_loop, daemon=True, name="updates").start()
+        if self.game_ready():
+            self.connect_game()
+            return
+        if not self.cfg["addon_dir"]:
+            log("WoW Forever wasn't found: looking again every few seconds, and when the game starts")
+            self.status = "WoW Forever not found"
+            self.notify("Cassette couldn't find WoW Forever. Start the game and Cassette finds it, or "
+                        "choose Find WoW Forever in this icon's menu.")
+        else:
+            self.status = f"the {ADDON} addon isn't installed"
+            self.notify(f"Install the {ADDON} addon in WoW Forever: Cassette connects as soon as it's there.")
+        threading.Thread(target=self.wait_for_game, daemon=True, name="find-wow").start()
+
+    def use_game(self, forever):
+        """WoW Forever is in this folder (...\\_forever_): remember it."""
+        addon_dir = addon_dir_in(forever)
+        self.cfg["addon_dir"] = addon_dir
+        save_config(self.cfg)
+        self.live.dir = os.path.join(addon_dir, "live")
+        log(f"WoW Forever: {forever}")
+
+    def game_ready(self):
+        """Find WoW Forever if it isn't known yet, and put this app's addon in it (or update it).
+        True once the addon's folder is there."""
         addon_dir = self.cfg["addon_dir"]
         if not addon_dir:
-            log("WoW Forever wasn't found: set addon_dir in " + CONFIG_PATH)
-        else:
-            try:
-                did = install_addon(addon_dir)
-                if did:
-                    log(f"{did} the addon in {addon_dir}")
-                    self.notify(f"The {ADDON} addon was {did}. If WoW is open, type /reload once.")
-            except OSError as e:
+            forever = wowfind.find_forever()
+            if not forever:
+                return False
+            self.use_game(forever)
+            addon_dir = self.cfg["addon_dir"]
+        try:
+            did = install_addon(addon_dir)
+            if did:
+                log(f"{did} the addon in {addon_dir}")
+                self.notify(f"The {ADDON} addon was {did}. If WoW is open, type /reload once.")
+        except OSError as e:
+            if str(e) != self.install_error:
                 log(f"couldn't put the addon in {addon_dir}: {e}")
-        if addon_dir and not os.path.isdir(addon_dir):
+            self.install_error = str(e)
+        ok = os.path.isdir(addon_dir)
+        if not ok and self.install_error is None:
             log(f"the {ADDON} addon isn't installed at {addon_dir}")
-        if not addon_dir or not os.path.isdir(addon_dir):
-            # nothing to talk to: say so, and keep Spotify control and sign-in working from the tray
-            self.status = "WoW Forever not found"
-            self.notify(f"{ADDON} couldn't find WoW Forever or its addon. Install the {ADDON} addon, then restart this app.")
-            for th in (self.spotify, self.mixer):
-                th.start()
-            threading.Thread(target=self.update_loop, daemon=True, name="updates").start()
+            self.install_error = ""
+        return ok
+
+    def wait_for_game(self):
+        """Not found at start-up: look again now and then (the game starting tells us where it
+        is), or as soon as a folder is chosen from the tray."""
+        while not self.linked:
+            self.look_again.wait(10)
+            self.look_again.clear()
+            if self.game_ready():
+                self.connect_game()
+                self.notify("Cassette found WoW Forever. If the game is open, type /reload once.")
+                self.refresh_menu()
+
+    def choose_game_folder(self):
+        """The tray's Find WoW Forever: pick the World of Warcraft folder by hand."""
+        try:
+            import tkinter as tk
+            from tkinter import filedialog
+            root = tk.Tk()
+            root.withdraw()
+            root.attributes("-topmost", True)
+            path = filedialog.askdirectory(parent=root, mustexist=True,
+                                           title="Choose your World of Warcraft folder (the one with _forever_ in it)")
+            root.destroy()
+        except Exception as e:
+            log(f"couldn't show the folder picker: {e}")
             return
+        if not path:
+            return
+        forever = wowfind.from_chosen(path)
+        if not forever:
+            log(f"chosen folder isn't WoW Forever's: {path}")
+            MB_ICONWARNING, MB_TOPMOST = 0x30, 0x40000
+            ctypes.windll.user32.MessageBoxW(
+                None, f"WoW Forever isn't in {os.path.normpath(path)}.\n\nChoose the World of Warcraft "
+                "folder: the one with _forever_ in it.", "Cassette", MB_ICONWARNING | MB_TOPMOST)
+            return
+        self.use_game(forever)
+        self.look_again.set()
+
+    def connect_game(self):
+        """The addon's folder is there: get it ready and start talking to the game."""
         self.status = "preparing files"
         t0 = time.time()
         created = self.live.ensure_pools(lambda i, n: setattr(self, "status", f"preparing files {100 * i // n}%"))
@@ -637,11 +708,10 @@ class Companion:
             if self.live.restore_session():  # restarted while WoW was running: pick up where we were
                 # the looks too: the game only says when they change
                 self.browser.set_look(self.live.accent, self.live.ui_font, self.live.look)
+        self.linked = True
         self.tell_game_versions()
-        for th in (self.spotify, self.mixer, self.strip):
-            th.start()
+        self.strip.start()
         threading.Thread(target=self.keep_window_filled, daemon=True, name="top-up").start()
-        threading.Thread(target=self.update_loop, daemon=True, name="updates").start()
         threading.Thread(target=self.game_fonts, daemon=True, name="game-fonts").start()
         self.status = "running"
         log(f"Cassette companion {VERSION} running")
@@ -695,6 +765,9 @@ class Companion:
             subprocess.Popen([uninstaller], close_fds=True)
             quit_(icon, item)  # out of the way, so nothing is in use while it's removed
 
+        def find_game(icon, item):
+            threading.Thread(target=self.choose_game_folder, daemon=True, name="choose-wow").start()
+
         def spotify_item(item):
             if self.web.signed_in():
                 return f"Spotify: {self.web.user or 'connected'}..."
@@ -705,6 +778,7 @@ class Companion:
             pystray.MenuItem(lambda item: f"Update to {updates.text(self.update.version)}" if self.update else "Update",
                              lambda icon, item: self.install_update("tray"), visible=lambda item: bool(self.update)),
             pystray.Menu.SEPARATOR,
+            pystray.MenuItem("Find WoW Forever...", find_game, visible=lambda item: not self.linked),
             pystray.MenuItem(spotify_item, lambda icon, item: self.open_setup()),
             pystray.MenuItem("Start with Windows", toggle_autostart, checked=lambda item: autostart_on()),
             pystray.MenuItem("Check for updates", check),
