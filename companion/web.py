@@ -335,6 +335,12 @@ class WebApi:
                 return False
             raise
 
+    def resume_here(self, open_spotify=None):
+        """Carry on with what Spotify last played, on this PC's Spotify (opening it if needed).
+        For the player's play button when Windows doesn't list Spotify: an open Spotify that
+        hasn't played anything since it started isn't in Windows' media controls."""
+        return self._play_on_this_pc({}, open_spotify)
+
     def _play_on_this_pc(self, body, open_spotify):
         device = self._this_pc_device()
         if device is None and open_spotify:

@@ -31,7 +31,7 @@ import updates   # noqa: E402
 import web       # noqa: E402
 import wowfind   # noqa: E402
 
-VERSION = "0.2.2"
+VERSION = "0.2.3"
 DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA", HERE), "Cassette")
 OLD_NAME = "Jukebox"  # the working name before release: its data and autostart are carried over
 CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
@@ -238,6 +238,7 @@ class Companion:
         self.strip = strip.StripReader(self.on_message, log)
         self.web = web.WebApi(os.path.join(DATA_DIR, "spotify.bin"), log)
         self.live.spotify_account = self.web.signed_in
+        self.spotify.start_spotify = self.start_spotify
         self.last_look = None  # the addon's last LOOK, to redraw once the game's fonts are read
         self.browser = browse.Browser(self.web, self.live, self.spotify.open_spotify, cfg["ui_font"], log)
         self.icon = None
@@ -250,6 +251,21 @@ class Companion:
 
     def open_setup(self):
         connect_window.open_setup(self.web, log, self.on_spotify_account)
+
+    def start_spotify(self):
+        """Play pressed with no Spotify in Windows' media controls. Spotify may be closed, or open
+        but not have played anything since it started (Windows only lists it once it has). With
+        Spotify connected, ask Spotify itself to carry on, on this PC; otherwise open the app."""
+        if self.web.signed_in():
+            try:
+                self.web.resume_here(self.spotify.open_spotify)
+                log("asked Spotify to play on this PC")
+                return
+            except web.SpotifyError as e:
+                log(f"couldn't start Spotify through its Web API: {e}")
+                if e.reason == "no_device":
+                    return   # (it was opened, and didn't show up in time)
+        players.open_app("spotify", log)
 
     def on_spotify_account(self):
         """Signed in or out: the tray menu and the game show it."""

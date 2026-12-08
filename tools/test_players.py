@@ -181,9 +181,73 @@ try:
     asyncio.run(watch._command("toggle"))
     asyncio.run(watch._command("toggle"))
     check("play with no Apple Music: opens it, once", opened, ["apple"])
+
+    # Spotify open but not listed by Windows (it hasn't played since it started): play asks the
+    # app's start_spotify (Spotify's Web API) instead of opening an app that's already open
+    started = []
+    watch.start_spotify = lambda: started.append("web")
+    watch.set_app("spotify")
+    m.sessions = [chrome]
+    asyncio.run(poll())
+    watch.opened_at = 0.0
+    opened.clear()
+    asyncio.run(watch._command("toggle"))
+    time.sleep(0.2)
+    check("play with Spotify not listed: started through start_spotify, nothing opened",
+          (started, opened), (["web"], []))
 finally:
     os.startfile = real_startfile
     players.open_app = real_open
+
+# -- the app's start_spotify: resume on this PC through the Web API, or open the app --
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "companion"))
+import cassette  # noqa: E402
+import web  # noqa: E402
+from types import SimpleNamespace as NS  # noqa: E402
+
+
+class FakeWeb:
+    def __init__(self, signed_in, devices):
+        self.signed, self.devices, self.calls = signed_in, devices, []
+
+    def signed_in(self):
+        return self.signed
+
+    def call(self, method, path, params=None, body=None):
+        self.calls.append((method, path, params, body))
+        if path == "/me/player/devices":
+            return {"devices": self.devices}
+        return {}
+
+    resume_here = web.WebApi.resume_here
+    _play_on_this_pc = web.WebApi._play_on_this_pc
+    _this_pc_device = web.WebApi._this_pc_device
+
+
+def start_with(fake):
+    c = cassette.Companion.__new__(cassette.Companion)
+    c.web, c.spotify = fake, NS(open_spotify=lambda: opened.append("spotify.exe"))
+    got = []
+    real = players.open_app
+    players.open_app = lambda app, log, apps=None: got.append(app)
+    cassette.log = lambda msg: None
+    try:
+        c.start_spotify()
+    finally:
+        players.open_app = real
+    return got
+
+
+opened = []
+fake = FakeWeb(True, [{"id": "pc", "type": "Computer", "name": "x"}])
+check("connected, Spotify open: plays on its device, opens nothing",
+      (start_with(fake), fake.calls[-1][:3]), ([], ("PUT", "/me/player/play", {"device_id": "pc"})))
+fake = FakeWeb(False, [])
+check("not connected: opens the app", (start_with(fake), fake.calls), (["spotify"], []))
+web.time.sleep = lambda s: None
+fake = FakeWeb(True, [])
+check("connected, Spotify closed and never shows up: opened once, not twice",
+      (start_with(fake), opened), ([], ["spotify.exe"]))
 
 print()
 print("ALL PASSED" if not failures else f"{len(failures)} FAILED")

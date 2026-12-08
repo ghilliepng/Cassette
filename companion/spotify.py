@@ -61,6 +61,7 @@ class Spotify(threading.Thread):
         self.session = None
         self.lock = threading.Lock()
         self.opened_at = 0.0
+        self.start_spotify = None       # play with no Spotify session: start it some other way
 
     def set_app(self, app):
         """Follow another app from the next look (about a third of a second). The one left behind
@@ -192,7 +193,11 @@ class Spotify(threading.Thread):
         if s is None:
             if name in ("toggle", "play") and time.time() - self.opened_at > 10:
                 self.opened_at = time.time()   # (one window, however often play is pressed)
-                players.open_app(self.app, self.log)
+                if self.app == "spotify" and self.start_spotify:
+                    # (Spotify's Web API waits on the network: not on this thread, which reads Windows)
+                    threading.Thread(target=self.start_spotify, daemon=True, name="start-spotify").start()
+                else:
+                    players.open_app(self.app, self.log)
             return
         if name == "toggle":
             await s.try_toggle_play_pause_async()
