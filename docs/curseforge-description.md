@@ -6,10 +6,10 @@
 live progress bar you can click to jump around the song, and the controls, right in your UI.
 
 - **Stays in sync:** song, artist and cover change the moment your music does.
-- **Play, pause, skip, shuffle and volume** with a click.
+- **Play, pause, skip and shuffle** with a click, and a **volume slider**.
 - **Spotify, YouTube Music or Apple Music:** YouTube Music works in your browser, its
-  installed app or a desktop app; Apple Music in its app or iTunes. YouTube Music and Apple Music
-  are in **beta**, so they may not work fully yet.
+  installed app or a desktop app (in a browser, it follows your YouTube tabs only); Apple Music in
+  its app or iTunes. YouTube Music and Apple Music are in **beta**, so they may not work fully yet.
 - **Your Spotify:** playlists, liked songs, and search for songs, albums and artists, in a
   scrolling browser. The song that's playing is highlighted.
 - **Out of the way when you want:** a minimap icon shows or hides the player, and an option
