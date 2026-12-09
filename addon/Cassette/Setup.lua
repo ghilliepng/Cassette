@@ -134,7 +134,7 @@ function JB:RefreshSetup()
   local spotify = self:IsSpotify()
   tick(f.spotifyMark, (not spotify and connected) or account)
   if spotify then
-    f.spotifyText:SetText(account and "Connected: browse your playlists, liked songs and search with the = button."
+    f.spotifyText:SetText(account and "Connected: browse your playlists, liked songs and search with the note button."
       or "The controls work with any account. To browse your playlists, liked songs and search here, "
       .. "connect it (Spotify allows this with Premium):")
   elseif self:MusicApp() == "youtube" then
@@ -198,13 +198,14 @@ function JB:StartSetup()
 end
 
 -- "What's new", for players who'd done the setup before this version: shown once.
-JB.NEWS = "0.2.0"
+JB.NEWS = "0.3.0"
 local NEWS_TEXT = {   -- (the first words in the accent colour)
-  { "YouTube Music and Apple Music", " now work with the player. They're in beta, so they may "
-    .. "not work fully yet. Pick yours under Music app in the options." },
-  { "Minimap icon:", " left-click shows or hides the player, right-click opens the options." },
-  { "New option:", " hide the player at login when no music is playing. It comes back when music "
-    .. "starts, or with the minimap icon." },
+  { "Compact:", " a new player style that shows just the song, and opens out to the controls when "
+    .. "your mouse is over it." },
+  { "Jump around a song:", " click or drag along the progress bar." },
+  { "Volume slider:", " in every style. Scroll over the volume to change it, click the speaker to mute." },
+  { "Refreshed look:", " Stacked and Card are redone, and the music note opens your playlists." },
+  { "YouTube Music", " now only follows YouTube tabs, not everything your browser plays." },
 }
 
 function JB:ShowNews()
@@ -220,7 +221,13 @@ function JB:ShowNews()
       fs:SetSpacing(3)
       f.lines[i] = fs
     end
-    f.hide = JB:HideIdleCheck(f)   -- the new option, right here
+    -- the new style, one click away (it hides once that's the style)
+    f.try = UI.Button(f, "Try Compact", 120, function()
+      JB.db.layout = "peek"
+      JB:ApplyLook()
+      if JB.RefreshOptions then JB:RefreshOptions() end
+      JB:RefreshNews()
+    end)
     f.appLine = UI.Text(f, 11.5, "dim")
     f.appLine:SetWidth(nw - 32)
     f.appLine:SetSpacing(3)
@@ -257,9 +264,12 @@ function JB:RefreshNews()
     fs:SetText(hex .. NEWS_TEXT[i][1] .. "|r" .. NEWS_TEXT[i][2])
     y = y - height(fs, 2) - 10
   end
-  f.hide:ClearAllPoints()
-  f.hide:SetPoint("TOPLEFT", 16, y - 2)
-  y = y - 18 - 14
+  f.try:SetShown(JB.db.layout ~= "peek")
+  if f.try:IsShown() then
+    f.try:ClearAllPoints()
+    f.try:SetPoint("TOPLEFT", 16, y - 2)
+    y = y - 26 - 12
+  end
   local app
   if s.appUpdating then
     app = ("Updating the Cassette app to %s. It restarts by itself in a few seconds."):format(s.appUpdating)

@@ -29,7 +29,7 @@ def boot(saved, reload=False, before=""):
     return lua
 
 
-SET_UP = '{ setupDone = true, newsSeen = "0.2.0", hideIdle = true, shown = true }'
+SET_UP = '{ setupDone = true, newsSeen = "0.3.0", hideIdle = true, shown = true }'
 ok = True
 
 
@@ -44,7 +44,7 @@ def case(label, saved, code, reload=False, before=""):
 
 
 case("the setting is off by default: the player shows as it always did",
-     '{ setupDone = true, newsSeen = "0.2.0", shown = true }', 'record(false); assert(shown())')
+     '{ setupDone = true, newsSeen = "0.3.0", shown = true }', 'record(false); assert(shown())')
 case("fresh login, setting on, nothing playing: hidden",
      SET_UP, 'assert(not shown()); record(false); assert(not shown())')
 case("fresh login, music already playing: shown",
@@ -56,13 +56,13 @@ case("hidden with the button: music starting doesn't bring it back",
 case("brought up with the button while nothing plays: stays up",
      SET_UP, 'record(false); Cassette:ToggleShown(); assert(shown()); record(false); assert(shown())')
 case("a /reload keeps it shown",
-     '{ setupDone = true, newsSeen = "0.2.0", hideIdle = true, shown = true, autoShow = false }',
+     '{ setupDone = true, newsSeen = "0.3.0", hideIdle = true, shown = true, autoShow = false }',
      'record(false); assert(shown())', reload=True)
 case("a /reload keeps it hidden, and music still brings it up",
-     '{ setupDone = true, newsSeen = "0.2.0", hideIdle = true, shown = false, autoShow = true }',
+     '{ setupDone = true, newsSeen = "0.3.0", hideIdle = true, shown = false, autoShow = true }',
      'record(false); assert(not shown()); record(true); assert(shown())', reload=True)
 case("the next fresh login after showing it: hidden again until music",
-     '{ setupDone = true, newsSeen = "0.2.0", hideIdle = true, shown = true, autoShow = false }',
+     '{ setupDone = true, newsSeen = "0.3.0", hideIdle = true, shown = true, autoShow = false }',
      'assert(not shown()); record(true); assert(shown())')
 case("setup not done yet: shown, whatever the setting",
      '{ setupDone = false, hideIdle = true, shown = true }', 'record(false); assert(shown())')
@@ -98,18 +98,17 @@ case("with LibDBIcon loaded by another addon: registered through it, not drawn b
      ''')
 
 # what's new
-case("set up before 0.2.0: 'What's new' shows once, a few seconds after login",
-     '{ setupDone = true, shown = true }',
-     '_mock_update(6); assert(CassetteNews and CassetteNews.shown); assert(CassetteDB.newsSeen == "0.2.0")')
+case("set up before 0.3.0: 'What's new' shows once, a few seconds after login",
+     '{ setupDone = true, shown = true, newsSeen = "0.2.0" }',
+     '_mock_update(6); assert(CassetteNews and CassetteNews.shown); assert(CassetteDB.newsSeen == "0.3.0")')
 case("...and not again after that",
-     '{ setupDone = true, shown = true, newsSeen = "0.2.0" }', '_mock_update(6); assert(not CassetteNews)')
+     '{ setupDone = true, shown = true, newsSeen = "0.3.0" }', '_mock_update(6); assert(not CassetteNews)')
 case("a new player gets the first-time setup, not 'What's new'",
-     '{}', '_mock_update(6); assert(not CassetteNews); assert(CassetteSetup.shown); assert(CassetteDB.newsSeen == "0.2.0")')
-case("it has the new setting's toggle, which turns it on",
+     '{}', '_mock_update(6); assert(not CassetteNews); assert(CassetteSetup.shown); assert(CassetteDB.newsSeen == "0.3.0")')
+case("its Try Compact button switches to the compact player, then goes",
      '{ setupDone = true, shown = true }',
-     '_mock_update(6); local c; for _, f in ipairs(_mock_frames()) do '
-     'if f.label and f.label.text == "Hide at login if no music is playing" then c = f end end; '
-     'assert(c, "no toggle"); assert(not CassetteDB.hideIdle); c.scripts.OnClick(c); assert(CassetteDB.hideIdle)')
+     '_mock_update(6); local b = Cassette.news.try; assert(b.shown, "no button"); b.scripts.OnClick(b); '
+     'assert(CassetteDB.layout == "peek"); assert(Cassette.widget.peekLayout); assert(not b.shown, "still offered")')
 case("no newer app: no Update app button",
      '{ setupDone = true, shown = true }', '_mock_update(6); assert(not Cassette.news.update.shown)')
 case("a newer app out: the Update app button shows, and updates the app",

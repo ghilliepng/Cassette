@@ -3,7 +3,7 @@
 # Cassette
 
 **Control your music from inside WoW:** Spotify, or YouTube Music and Apple Music in beta. A compact player with the song that's playing, its cover, a
-live progress bar and the controls, right in your UI.
+live progress bar you can click to jump around the song, and the controls, right in your UI.
 
 - **Stays in sync:** song, artist and cover change the moment your music does.
 - **Play, pause, skip, shuffle and volume** with a click.
@@ -16,7 +16,7 @@ live progress bar and the controls, right in your UI.
   keeps it hidden at login until music starts.
 - **Quieter during dialogue:** with [Spoken](https://www.curseforge.com/wow/addons/spoken), your
   music turns down while NPCs talk, and back up when they finish.
-- **Highly customisable:** five layouts, three themes (Classic, Modern, EllesmereUI), any accent
+- **Highly customisable:** six layouts (one opens when you point at it), three themes (Classic, Modern, EllesmereUI), any accent
   colour (including your class colour), plus adjustable size and background opacity.
 
 ## Planned features

@@ -174,6 +174,11 @@ function JB:ApplyRecord(v)
     C_Timer.After(2, function() safely("app version", self.ReadAppInfo, self, 1) end)
     -- and which music app to follow, if that was ever changed (the app keeps it otherwise)
     if self.db.musicAppChanged or not self:IsSpotify() then self:SendMusicApp(true) end
+    -- and the player's look again: the one sent at login can go unseen (the loading screen)
+    if self.widget then
+      self.lookSent = nil
+      self:SendLook()
+    end
   end
   s.connected, s.everConnected, s.waitingSince, s.probeSince = true, true, nil, nil
   if self.db.autoShow and s.playing and s.available then   -- hidden at login: music brings it up

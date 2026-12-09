@@ -31,7 +31,7 @@ import updates   # noqa: E402
 import web       # noqa: E402
 import wowfind   # noqa: E402
 
-VERSION = "0.2.3"
+VERSION = "0.3.0"
 DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA", HERE), "Cassette")
 OLD_NAME = "Jukebox"  # the working name before release: its data and autostart are carried over
 CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
@@ -151,6 +151,34 @@ def load_config():
     return cfg
 
 
+def record_clip(hwnd, x, y, w, h, seconds, folder, name, grab=None, fps=30):
+    """Records part of the window for `seconds` and saves it as a looping GIF. One palette for
+    every frame, from the first, middle and last together (closed and open), so colours don't
+    shimmer. (Frames that come out the same are merged into one, longer frame.)"""
+    from PIL import Image
+    grab = grab or strip.grab
+    frames, step = [], 1 / fps
+    start = time.time()
+    due = start
+    while time.time() - start < seconds:
+        frames.append(Image.frombuffer("RGBA", (w, h), grab(hwnd, w, h, x, y), "raw", "BGRA", 0, 1).convert("RGB"))
+        due += step
+        time.sleep(max(0.0, due - time.time()))
+    if not frames:
+        return None
+    picks = [frames[0], frames[len(frames) // 2], frames[-1]]
+    strip_ = Image.new("RGB", (w * len(picks), h))
+    for i, f in enumerate(picks):
+        strip_.paste(f, (i * w, 0))
+    palette = strip_.quantize(colors=255, method=Image.Quantize.MEDIANCUT)
+    out = [f.quantize(palette=palette, dither=Image.Dither.NONE) for f in frames]
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, f"{time.strftime('%H%M%S')}-{name}.gif")
+    out[0].save(path, save_all=True, append_images=out[1:], duration=round(1000 * step), loop=0)
+    log(f"showcase: saved {os.path.basename(path)} ({w}x{h}, {len(frames)} frames)")
+    return path
+
+
 def save_config(cfg):
     try:
         with open(CONFIG_PATH, "w", encoding="utf-8") as f:
@@ -239,7 +267,9 @@ class Companion:
         self.web = web.WebApi(os.path.join(DATA_DIR, "spotify.bin"), log)
         self.live.spotify_account = self.web.signed_in
         self.spotify.start_spotify = self.start_spotify
-        self.last_look = None  # the addon's last LOOK, to redraw once the game's fonts are read
+        # the addon's last LOOK, kept from the last run too: drawn with it from the start (an
+        # app restart or update mid-game), and redrawn once the game's fonts are read
+        self.last_look = cfg.get("look")
         self.browser = browse.Browser(self.web, self.live, self.spotify.open_spotify, cfg["ui_font"], log)
         self.icon = None
         self.update = None        # a newer release (updates.Release), once one is found
@@ -321,8 +351,8 @@ class Companion:
                 log(f"couldn't read {name} from the game files: {e}")
         if got:
             log("the game's fonts are ready: " + ", ".join(got))
-            if self.last_look:
-                self.on_look(self.last_look)
+        if self.last_look:
+            self.on_look(self.last_look)
 
     def on_look(self, args):
         """LOOK <cover units> <r> <g> <b> <theme> <font path>: the player's layout, accent colour,
@@ -330,6 +360,9 @@ class Companion:
         if len(args) < 5 or not all(a.isdigit() for a in args[:4]):
             return
         self.last_look = list(args)
+        if self.cfg.get("look") != self.last_look:
+            self.cfg["look"] = self.last_look
+            save_config(self.cfg)
         cover, r, g, b = (int(a) for a in args[:4])
         rest = args[4:]
         look = "ellesmere"
@@ -372,6 +405,22 @@ class Companion:
         im.save(path)
         log(f"showcase: saved {os.path.basename(path)} ({w}x{h})")
 
+    def take_clip(self, args):
+        """CLIP <name> <x> <y> <w> <h> <ms>: like SHOT, but that part of the game window for a
+        moment, as an animated GIF (the compact player opening, for the download pages).
+        Recorded in the background, about 30 pictures a second; nothing is sent to the game."""
+        import re
+        if len(args) < 6 or not all(a.isdigit() for a in args[1:6]):
+            return
+        name = re.sub(r"[^a-z0-9-]", "", args[0].lower())[:40] or "clip"
+        x, y, w, h, ms = (int(a) for a in args[1:6])
+        hwnd = strip.wow_window()
+        if not hwnd or w < 8 or h < 8 or w > 2000 or h > 1500 or not 200 <= ms <= 10000:
+            return
+        folder = os.path.join(DATA_DIR, "showcase")
+        threading.Thread(target=record_clip, daemon=True, name="clip",
+                         args=(hwnd, x, y, w, h, ms / 1000, folder, name)).start()
+
     def on_message(self, data):
         """A message from the addon (see Strip.lua): seven 16-bit numbers - time, session, next
         mail, record, art, view, pixels per unit x100 - then the command as text."""
@@ -391,6 +440,9 @@ class Companion:
             self.mixer.do("set_duck", 100)  # a new game session (a /reload) starts undipped
         if cmd == "SHOT":
             self.take_shot(args)
+            return
+        if cmd == "CLIP":
+            self.take_clip(args)
             return
         if cmd == "LOOK":
             self.on_look(args)
@@ -432,6 +484,8 @@ class Companion:
             self.spotify.command("prev")
         elif cmd == "S":
             self.spotify.command("shuffle")
+        elif cmd == "SK" and args and args[0].isdigit():   # the progress bar: seconds into the song
+            self.spotify.seek(int(args[0]))
         elif cmd == "VU":
             self.mixer.do("step", 1)
         elif cmd == "VD":
@@ -826,9 +880,26 @@ class Companion:
         self.icon.run(setup)
 
 
+def check_tabs():
+    """Cassette.exe --check-tabs: log how many tabs each browser's strip shows (never their names),
+    or why they can't be read. YouTube Music mode needs this to tell YouTube's sound from other tabs'."""
+    import browsertabs
+    reader = browsertabs.TabCheck(log)
+    for program in sorted(set(players.BROWSER_NAMES)):
+        try:
+            started = time.time()
+            n = len(reader._read_tabs(program))
+            log(f"tab check: {program}: {n} tabs ({time.time() - started:.1f} s)")
+        except Exception as e:
+            log(f"tab check: {program}: can't read the tabs ({type(e).__name__}: {e})")
+
+
 def main():
     if "--version" in sys.argv:
         print(VERSION)
+        return
+    if "--check-tabs" in sys.argv:   # can it read the browsers' tab strips? (counts only, no names)
+        check_tabs()
         return
     cfg = load_config()
     if not single_instance():

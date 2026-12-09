@@ -1,4 +1,4 @@
--- The browser: your playlists, liked songs and search, opened with the = button on the player.
+-- The browser: your playlists, liked songs and search, opened with the note button on the player.
 --
 -- Each page of 8 rows is a picture the companion draws (a "view", see Live.lua). A list's pages
 -- stack up in a scrolling area and are asked for as you scroll near them; clickable rows sit

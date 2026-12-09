@@ -73,7 +73,7 @@ steps = [
     ("no answer to that either: now it says so", 'wait(9); assert(not Cassette.state.connected)'),
     ("back in touch", 'record(10, 6, 150, 0, PLAYING); mail(Cassette.mailCursor, 5000, 10); wait(6); assert(Cassette.state.connected)'),
     # -- the browser --
-    ("the = button opens the browser and asks for playlists",
+    ("the note button opens the browser and asks for playlists",
      'Cassette.widget.list.scripts.OnClick(); assert(Cassette.browser.shown); assert(last() == "BR P", last())'),
     ("not connected to Spotify: the setup page and button",
      'view(1, 5, 0, 1, 0); record(11, 6, 150, 0, PLAYING, 1); mail(Cassette.mailCursor, 5000, 11); wait(4); '

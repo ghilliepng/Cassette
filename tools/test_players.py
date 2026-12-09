@@ -103,6 +103,7 @@ class Session:
     def __init__(self, app_id, title, playing, shuffle_ok=True):
         self.source_app_user_model_id = app_id
         self.title, self.playing, self.shuffle_ok = title, playing, shuffle_ok
+        self.seekable = True
         self.calls = []
 
     async def try_get_media_properties_async(self):
@@ -115,7 +116,8 @@ class Session:
 
     def get_playback_info(self):
         return NS(playback_status=spotify.PLAYING if self.playing else 5, is_shuffle_active=False,
-                  controls=NS(is_shuffle_enabled=self.shuffle_ok))
+                  controls=NS(is_shuffle_enabled=self.shuffle_ok,
+                              is_playback_position_enabled=self.seekable))
 
     async def try_toggle_play_pause_async(self):
         self.calls.append("toggle")
@@ -126,6 +128,10 @@ class Session:
     async def try_pause_async(self):
         self.calls.append("pause")
 
+    async def try_change_playback_position_async(self, ticks):
+        self.calls.append(("seek", ticks))
+        return True
+
 
 class Manager:
     def __init__(self, sessions):
@@ -135,8 +141,50 @@ class Manager:
         return self.sessions
 
 
+# -- YouTube Music in a browser: only a YouTube tab's sound (the browser's tab names decide) --
+yt = players.is_youtube_media
+check("a YouTube tab named after the video: yes",
+      yt("Never Gonna Give You Up", ["Inbox - Mail", "(3) Never Gonna Give You Up - YouTube - Audio playing"]), True)
+check("YouTube Music's tab named after the song: yes", yt("Insomniac", ["Insomniac - YouTube Music"]), True)
+check("...as Brave names it (| and an en dash)",
+      yt("ALL I WANT FOR CHRISTMAS (IS TO HOLD YOUR HAND)",
+         ["ALL I WANT FOR CHRISTMAS (IS TO HOLD YOUR HAND) | YouTube Music \u2013 Audio playing - Memory usage - 459 MB",
+          "YouTube - Memory usage - 411 MB"]), True)
+check("another site's tab named after it: no",
+      yt("Some Stream", ["Some Stream - Twitch", "YouTube Music"]), False)
+check("YouTube Music open, its tab not named after the song: yes", yt("Insomniac", ["Docs", "YouTube Music - Memory usage - 300 MB"]), True)
+check("no YouTube tab at all: no", yt("Podcast 12", ["News", "Mail"]), False)
+check("only a YouTube home page, the sound from elsewhere: no", yt("Clip", ["(16) YouTube", "Clip - Reddit"]), False)
+check("a search about YouTube isn't YouTube", yt("Clip", ["youtube downloader - Google Search"]), False)
+
+import browsertabs  # noqa: E402
+reads = []
+go = threading.Event()   # the stand-in reader waits for this, like a real read taking a second
+
+
+def fake_tabs(program):
+    go.wait(2)
+    reads.append(program)
+    return ["Song A - YouTube Music"] if program == "brave.exe" else ["Song A - Twitch"]
+
+
+tc = browsertabs.TabCheck(logs.append, fake_tabs)
+check("a new song: no answer (None) until its tabs are read", tc.is_youtube("Brave", "Song A"), None)
+go.set()
+for _ in range(50):
+    if ("Brave", "Song A") in tc.known:
+        break
+    time.sleep(0.02)
+check("...then followed, its browser's tabs read once", (tc.is_youtube("Brave", "Song A"), reads), (True, ["brave.exe"]))
+check("the next song: no answer again while it's read", tc.is_youtube("Brave", "Song B"), None)
+check("another browser: its own tabs", tc.check("MSEdge", "Song A"), False)
+tc_broken = browsertabs.TabCheck(logs.append, lambda program: 1 / 0)
+check("tabs can't be read: followed, as before", tc_broken.check("Chrome", "X"), True)
+
 changes = []
 watch = spotify.Spotify(lambda p, reason: changes.append((reason, p.title)), logs.append)
+not_youtube = set()   # titles the stand-in tab check says aren't from a YouTube tab
+watch.tabs = NS(is_youtube=lambda app_id, title: title not in not_youtube)
 threading.Thread(target=watch.loop.run_forever, daemon=True).start()   # (for its pause)
 spot = Session(SPOTIFY, "Spotify song", True)
 chrome = Session(CHROME, "Browser video", True, shuffle_ok=False)
@@ -156,6 +204,22 @@ check("switched to YouTube Music: follows the browser", (watch.player.title, wat
       ("Browser video", CHROME))
 check("...and doesn't press anything there", chrome.calls, [])
 check("...and says the song changed", changes[-1], ("song", "Browser video"))
+not_youtube.add("Browser video")   # (as if another tab's video took the browser's controls)
+asyncio.run(poll())
+check("another tab takes the browser's controls: YouTube's video stays, paused",
+      (watch.player.title, watch.player.available, watch.player.playing, changes[-1][0]), ("Browser video", True, False, "pause"))
+check("...the artist line saying how to carry on, in that browser's name",
+      watch.player.artist, "Paused: press play in Chrome to carry on")
+n = len(changes)
+asyncio.run(poll())
+check("...said once, not every look", len(changes), n)
+asyncio.run(watch._command("toggle"))
+check("...and play isn't sent (it would reach the other tab)", chrome.calls, [])
+not_youtube.clear()
+asyncio.run(poll())
+check("...until YouTube has them again", (watch.player.playing, watch.held, watch.player.artist), (True, False, "Artist"))
+check("browser names", [players.browser_name(a) for a in (CHROME, EDGE, "Brave", FIREFOX, "SomethingElse")],
+      ["Chrome", "Edge", "Brave", "Firefox", "your browser"])
 pwa = Session(YTM_PWA, "Web app song", False, shuffle_ok=False)
 m.sessions.append(pwa)
 asyncio.run(poll())
@@ -171,6 +235,20 @@ check("no YouTube Music left: says it's closed", (changes[-1][0], watch.player.a
 watch.set_app("spotify")
 asyncio.run(poll())
 check("back to Spotify", (watch.player.title, watch.player.available), ("Spotify song", True))
+
+# -- seeking (the player's progress bar); the stand-in songs are 200 s long --
+spot.calls.clear()
+asyncio.run(watch._seek(42))
+check("seek: goes to the followed session, in 100 ns units", spot.calls, [("seek", 420_000_000)])
+spot.calls.clear()
+asyncio.run(watch._seek(500))
+check("seek past the end: a second short of it, so the song isn't skipped", spot.calls,
+      [("seek", 1_990_000_000)])
+spot.calls.clear()
+spot.seekable = False
+asyncio.run(watch._seek(42))
+check("an app that doesn't take seeking: nothing sent", spot.calls, [])
+spot.seekable = True
 watch.set_app("apple")
 asyncio.run(poll())
 opened = []
@@ -248,6 +326,25 @@ web.time.sleep = lambda s: None
 fake = FakeWeb(True, [])
 check("connected, Spotify closed and never shows up: opened once, not twice",
       (start_with(fake), opened), ([], ["spotify.exe"]))
+
+# -- the player's look (LOOK): kept, so an app restarted mid-game draws in the game's font --
+saved = []
+real_save = cassette.save_config
+cassette.save_config = lambda cfg: saved.append(dict(cfg))
+try:
+    looks = []
+    c = cassette.Companion.__new__(cassette.Companion)
+    c.cfg = {"addon_dir": r"C:\nowhere\Interface\AddOns\Cassette"}
+    c.browser = NS(set_look=lambda *a: None)
+    c.live = NS(set_look=lambda *a: looks.append(a))
+    look = ["40", "30", "215", "96", "ellesmere", "Interface/AddOns/X/font.ttf"]
+    c.on_look(look)
+    check("a look from the game is kept in the config", (len(saved), saved[-1].get("look")), (1, look))
+    c.on_look(list(look))
+    check("...and not saved again when it's the same", len(saved), 1)
+    check("...and drawn with both times", len(looks), 2)
+finally:
+    cassette.save_config = real_save
 
 print()
 print("ALL PASSED" if not failures else f"{len(failures)} FAILED")

@@ -5,7 +5,8 @@ and the volume mixer by its program's file name. Spotify and Apple Music are one
 (Apple Music also still plays in iTunes). YouTube Music has no Windows app of its own: it plays
 in a browser tab, in a browser's installed web app, or in an unofficial desktop app (Pear
 Desktop, YTMDesktop). A browser has one media session for all its tabs, so in a browser Cassette
-follows whatever the browser is playing, and its volume is the whole browser's.
+follows it only while that's a YouTube tab's (is_youtube_media, with the tab names from
+browsertabs.py), and its volume is the whole browser's.
 """
 import os
 import re
@@ -22,6 +23,8 @@ BROWSERS = (  # (the start of the browser's app ID, its program)
     ("opera", "opera.exe"), ("vivaldi", "vivaldi.exe"), ("firefox", "firefox.exe"),
 )
 FIREFOX_ID = re.compile(r"^[0-9A-Fa-f]{16}$")   # Firefox's app ID: a hash of where it's installed
+BROWSER_NAMES = {"chrome.exe": "Chrome", "msedge.exe": "Edge", "brave.exe": "Brave", "opera.exe": "Opera",
+                 "vivaldi.exe": "Vivaldi", "firefox.exe": "Firefox"}
 
 # Start-menu names to open when you press play and the app isn't running (first found wins)
 START_NAMES = {
@@ -49,6 +52,11 @@ def browser_program(app_id):
     return None
 
 
+def browser_name(app_id):
+    """The browser's name as people know it ("Brave"), for messages in the player."""
+    return BROWSER_NAMES.get(browser_program(app_id), "your browser")
+
+
 def rank(app, app_id):
     """How well a media session fits the chosen app: 0 not at all; higher is a better fit."""
     a = (app_id or "").lower()
@@ -62,6 +70,30 @@ def rank(app, app_id):
         if browser_program(app_id):
             return 1      # a browser: whatever it's playing
     return 0
+
+
+# A tab named like YouTube's pages: "<video> - YouTube", "YouTube", "<song> | YouTube Music"
+# ("(3) " in front counts notifications; browsers add " – Audio playing" and the like after, with
+# their own dash).
+_SEP = "[-\u2013\u2014|\u2022]"   # - – — | •
+_YT_TAB = re.compile(rf"(^|{_SEP}\s*)YouTube( Music)?(\s*{_SEP}|$)", re.IGNORECASE)
+_YTM_TAB = re.compile(rf"(^|{_SEP}\s*)YouTube Music(\s*{_SEP}|$)", re.IGNORECASE)
+
+
+def is_youtube_media(title, tab_names):
+    """Whether a browser's sound (its media session's title) comes from a YouTube or YouTube Music
+    tab, judged by the browser's tab names. A browser has one media session for all its tabs.
+    - a YouTube tab named with the title: yes (YouTube names the tab after the video)
+    - another tab named with it: no
+    - otherwise, yes if YouTube Music is open (its tab may keep the name "YouTube Music")."""
+    names = [re.sub(r"^\(\d+\)\s*", "", n or "") for n in tab_names]
+    t = (title or "").strip().lower()
+    youtube = [n for n in names if _YT_TAB.search(n)]
+    if t and any(t in n.lower() for n in youtube):
+        return True
+    if t and any(t in n.lower() for n in names if not _YT_TAB.search(n)):
+        return False
+    return any(_YTM_TAB.search(n) for n in names)
 
 
 def owns(app, app_id, program):

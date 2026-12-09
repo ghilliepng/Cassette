@@ -46,8 +46,8 @@ steps = [
     ("every layout places the bar without errors, with its own size",
      'for _, key in ipairs(Cassette.LAYOUT_ORDER) do CassetteDB.layout = key; Cassette:ApplyLook(); '
      'local L = Cassette.LAYOUTS[key]; assert(Cassette.widget.w == L.w and Cassette.widget.h == L.h, key) end'),
-    ("the card layout asks the companion for a 188-unit cover", 'assert(last("LOOK"):match("^LOOK 188 "), last("LOOK"))'),
-    ("slim hides the volume and time", 'CassetteDB.layout = "slim"; Cassette:ApplyLook(); assert(not Cassette.widget.volume.shown and not Cassette.widget.time.shown)'),
+    ("the card layout asks the companion for a 188-unit cover", 'CassetteDB.layout = "card"; Cassette:ApplyLook(); assert(last("LOOK"):match("^LOOK 188 "), last("LOOK"))'),
+    ("slim: just the speaker for the volume (no number), no time", 'CassetteDB.layout = "slim"; Cassette:ApplyLook(); local f = Cassette.widget; assert(f.volume.shown and not f.volText.shown and not f.time.shown)'),
     ("no LOOK message when nothing changed", 'local n = #sent; Cassette:ApplyLook(); assert(#sent == n, #sent - n)'),
     ("class colour: the accent becomes the class colour and the companion is told",
      'CassetteDB.accent = "class"; Cassette:ApplyLook(); local r, g, b = Cassette:Accent(); assert(r == 1 and b == 0.41); '
@@ -99,6 +99,10 @@ steps = [
     ("connecting again (the app restarted): the choice is sent once more",
      'for i = #sent, 1, -1 do sent[i] = nil end; Cassette.appInfoAsked = nil; '
      'Cassette:ApplyRecord({ 0, 0, 0, time() % 4096, 0, 0 }); assert(last("MUSIC") == "MUSIC youtube", tostring(last("MUSIC")))'),
+    ("...and the player's look again (the one sent at login can go unseen), once",
+     'for i = #sent, 1, -1 do sent[i] = nil end; Cassette.appInfoAsked = nil; '
+     'Cassette:ApplyRecord({ 0, 0, 0, time() % 4096, 0, 0 }); assert(last("LOOK"), "no LOOK sent"); local n = #sent; '
+     'Cassette:ApplyRecord({ 0, 0, 0, time() % 4096, 0, 0 }); assert(#sent == n, "sent again: " .. tostring(sent[#sent]))'),
     ("Apple Music: shuffle is back, and step 2 talks about its app",
      'Cassette:SetMusicApp("apple"); assert(last("MUSIC") == "MUSIC apple"); assert(Cassette.widget.shuffle.alpha == 1); '
      'Cassette:RefreshSetup(); assert(Cassette.setup.spotifyText.text:find("Apple Music app"))'),
@@ -130,7 +134,7 @@ steps = [
      'assert(UIParent.shown); _mock_update(3.5); assert(Cassette.widget:GetParent() == CassetteShowcase); assert(not UIParent.shown); '
      'assert(CassetteDB.accent == "spotify")'),
     ("...the browser and the windows too, once they open",
-     '_mock_update(44); assert(Cassette.browser:GetParent() == CassetteShowcase and Cassette.options:GetParent() == CassetteShowcase); '
+     'for i = 1, 90 do _mock_update(1); if Cassette.options and Cassette.options.shown then break end end; assert(Cassette.browser:GetParent() == CassetteShowcase and Cassette.options:GetParent() == CassetteShowcase); '
      'assert(not Cassette.widget.shown, "the player shows behind the options"); assert(CassetteDB.shown, "Show the player looks unticked")'),
     ("...a picture for every step, then all back on the interface, which shows again",
      '_mock_update(10); assert(not Cassette.showcasing); assert(Cassette.widget.shown and CassetteDB.accent == "class", CassetteDB.accent); local n = 0; for _, m in ipairs(sent) do if m:match("^SHOT ") then n = n + 1 end end; '

@@ -5,29 +5,39 @@
 -- told with the LOOK message) and the text strips 16 and 14 units high (render.py), so all
 -- layouts use those text heights.
 --
---  bar             [ART] Title             |< || >|  - 70 +  =
+--  bar             [ART] Title             |< || >|  )) 70%  ~
 --                  [   ] Artist                         1:42 / 3:05
 --                        ===========---------------------------
 --
---  stacked         [ART] Title             stacked (controls above) has the
---  (controls       [   ] Artist      1:42  controls row on top instead
---   below)         =========-------------
---                  =     |<  ||  >|  - 70 +
+--  stacked         [a] Title                     stacked (controls above) has the two
+--  (controls       [a] Artist       1:42 / 3:05  rows on top, then the song and the
+--   below)         ====------------------------  progress
+--                  x        |< || >|        ~
+--                  ))  ======O---------  70%
 --
---  slim            [a] Title ...    |< || >|  =     (one thin line)
+--  slim            [a] Title ...  ))  |< || >|  ~     (one thin line)
 --
 --  card            [   big cover   ]
---                  Title / Artist / progress / controls
+--                  Title / Artist and time / progress / the stacked layout's two rows
+--
+--  compact         [a] Title          opens under the mouse into the stacked layout
+--                  [a] Artist   1:42 / 3:05
+--                  ====--------------------
+--
+--  )) is the speaker (click to mute). In the bar, hovering it and the number brings out a
+--  slider beside the player; the wheel changes the volume anywhere. ~ is the browser (a note).
 
 local _, JB = ...
 
 local M = JB.MEDIA
 local TITLE_H, ARTIST_H = 16, 14   -- render.TITLE_UNITS / ARTIST_UNITS
 
-local function tip(owner, text)   -- (text: a string, or a function giving one)
+local function tip(owner, text)   -- (text: a string, or a function giving one, or nil for none)
   owner:HookScript("OnEnter", function(self)
+    local t = type(text) == "function" and text() or text
+    if not t then return end
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    GameTooltip:SetText(type(text) == "function" and text() or text, 1, 1, 1)
+    GameTooltip:SetText(t, 1, 1, 1)
     GameTooltip:Show()
   end)
   owner:HookScript("OnLeave", function() GameTooltip:Hide() end)
@@ -93,6 +103,51 @@ end
 -- Layouts
 --------------------------------------------------------------------------------
 
+-- The rows the stacked, card and compact layouts share, `y` units down from the top:
+--   controls row   shuffle on the left, previous / play / next in the middle, the note on the
+--                  right, the gaps either side of the middle three the same
+--   volume row     the speaker on the left, the slider, the number on the right
+-- The play button is what sits in the middle. Its centre is 13 + 8 + 16 + 6 + 10 = 53 units into
+-- the 86-wide group (CreateWidget), 10 right of the group's centre; previous and next are drawn
+-- 28.75 units either side of it. Shuffle, the group's first button, is moved out of it to the
+-- left edge (ApplyLook puts it back for the other layouts). Shuffle and the note have about the
+-- same empty margin in their pictures (1.6 and 2.8 units), so the same inset on both sides leaves
+-- equal gaps (within a tenth of a unit).
+local PLAY_OFF_CENTRE = 53 - 86 / 2
+local EDGE = 9
+local function controlsRow(f, y)
+  put(f.shuffle, "LEFT", f, "TOPLEFT", EDGE, y)
+  put(f.controls, "CENTER", f, "TOP", -PLAY_OFF_CENTRE, y)
+  put(f.list, "RIGHT", f, "TOPRIGHT", -EDGE, y)
+end
+
+local function volumeRow(f, y)
+  f.volume:SetWidth(16)
+  put(f.volume, "LEFT", f, "TOPLEFT", 9, y)
+  put(f.volText, "RIGHT", f, "TOPRIGHT", -8, y)
+  f.volText:SetJustifyH("RIGHT")
+  f.volInline:ClearAllPoints()
+  f.volInline:SetPoint("LEFT", f, "TOPLEFT", 32, y)
+  f.volInline:SetPoint("RIGHT", f, "TOPRIGHT", -42, y)   -- (room for "100%")
+end
+
+-- the time at the right end of the artist's line (the artist line leaves it room)
+local TIME_W = 64
+local function timeBeside(f, artistY)
+  put(f.time, "RIGHT", f, "TOPRIGHT", -8, artistY - 7)
+end
+
+-- the small cover with the song and artist beside it (and the time), `y` units down from the top
+local function songBlock(f, y, w)
+  put(f.cover, "TOPLEFT", f, "TOPLEFT", 6, y)
+  put(f.title, "TOPLEFT", f, "TOPLEFT", 46, y - 2)
+  f.title:SetSize(w - 54, TITLE_H)
+  put(f.artist, "TOPLEFT", f, "TOPLEFT", 46, y - 19)
+  f.artist:SetSize(w - 54 - TIME_W, ARTIST_H)
+  timeBeside(f, y - 19)
+end
+
+-- (rows evenly spaced: about 9 units between what shows of each)
 local LAYOUTS = {
   bar = {
     name = "Bar", w = 360, h = 48, cover = 40,
@@ -110,36 +165,25 @@ local LAYOUTS = {
       return { artist = true, volume = true, time = true, status = 214 }
     end,
   },
+  -- the compact layout, open, always
   stackedBelow = {
-    name = "Stacked, controls below", w = 236, h = 98, cover = 48,
+    name = "Stacked, controls below", w = 220, h = 92, cover = 32,
     place = function(f)
-      put(f.cover, "TOPLEFT", f, "TOPLEFT", 6, -6)
-      put(f.title, "TOPLEFT", f, "TOPLEFT", 62, -9)
-      f.title:SetSize(166, TITLE_H)
-      put(f.artist, "TOPLEFT", f, "TOPLEFT", 62, -27)
-      f.artist:SetSize(124, ARTIST_H)
-      put(f.time, "RIGHT", f, "TOPRIGHT", -7, -34)
-      bar(f, 6, 6, -62, true)
-      put(f.controls, "CENTER", f, "TOP", 0, -80)
-      put(f.volume, "RIGHT", f, "TOPRIGHT", -6, -80)
-      put(f.list, "LEFT", f, "TOPLEFT", 8, -80)
-      return { artist = true, volume = true, time = true, status = 166 }
+      songBlock(f, -4, 220)
+      bar(f, 6, 6, -44, true)   -- (right under the song: the time is just above its end)
+      controlsRow(f, -61)
+      volumeRow(f, -81)
+      return { artist = true, volume = true, time = true, status = 166, slider = true }
     end,
   },
   stackedAbove = {
-    name = "Stacked, controls above", w = 236, h = 92, cover = 48,
+    name = "Stacked, controls above", w = 220, h = 90, cover = 32,
     place = function(f)
-      put(f.controls, "CENTER", f, "TOP", 0, -16)
-      put(f.volume, "RIGHT", f, "TOPRIGHT", -6, -16)
-      put(f.list, "LEFT", f, "TOPLEFT", 8, -16)
-      put(f.cover, "TOPLEFT", f, "TOPLEFT", 6, -32)
-      put(f.title, "TOPLEFT", f, "TOPLEFT", 62, -35)
-      f.title:SetSize(166, TITLE_H)
-      put(f.artist, "TOPLEFT", f, "TOPLEFT", 62, -53)
-      f.artist:SetSize(124, ARTIST_H)
-      put(f.time, "RIGHT", f, "TOPRIGHT", -7, -60)
+      controlsRow(f, -12)
+      volumeRow(f, -32)
+      songBlock(f, -45, 220)
       bar(f, 6, 6, 4)
-      return { artist = true, volume = true, time = true, status = 166 }
+      return { artist = true, volume = true, time = true, status = 166, slider = true }
     end,
   },
   slim = {
@@ -148,31 +192,48 @@ local LAYOUTS = {
       put(f.cover, "TOPLEFT", f, "TOPLEFT", 2, -2)
       put(f.list, "RIGHT", f, "RIGHT", -5, 1)
       put(f.controls, "RIGHT", f.list, "LEFT", -10, 0)
+      -- just the speaker: its slider (with the number) comes out on hover
+      f.volume:SetWidth(16)
+      put(f.volume, "RIGHT", f.controls, "LEFT", -8, 0)
       put(f.title, "LEFT", f, "LEFT", 30, 1)
-      f.title:SetSize(150, TITLE_H)
+      f.title:SetSize(126, TITLE_H)
       bar(f, 26, 2, 1)
-      return { artist = false, volume = false, time = false, status = 170 }
+      return { artist = false, volume = true, volNumber = false, time = false, status = 126 }
     end,
   },
+  -- the big cover, then the same rows as the stacked layouts
   card = {
-    name = "Card", w = 200, h = 270, cover = 188,
+    name = "Card", w = 200, h = 287, cover = 188,
     place = function(f)
       put(f.cover, "TOPLEFT", f, "TOPLEFT", 6, -6)
-      put(f.title, "TOPLEFT", f, "TOPLEFT", 8, -200)
+      put(f.title, "TOPLEFT", f, "TOPLEFT", 8, -201)
       f.title:SetSize(184, TITLE_H)
       put(f.artist, "TOPLEFT", f, "TOPLEFT", 8, -218)
-      f.artist:SetSize(140, ARTIST_H)
-      put(f.time, "RIGHT", f, "TOPRIGHT", -7, -225)
-      bar(f, 6, 6, -238, true)
-      put(f.controls, "CENTER", f, "TOP", 0, -255)
-      put(f.volume, "RIGHT", f, "TOPRIGHT", -6, -255)
-      put(f.list, "LEFT", f, "TOPLEFT", 8, -255)
-      return { artist = true, volume = true, time = true, status = 184 }
+      f.artist:SetSize(184 - TIME_W, ARTIST_H)
+      timeBeside(f, -218)
+      bar(f, 6, 6, -239, true)
+      controlsRow(f, -256)
+      volumeRow(f, -276)
+      return { artist = true, volume = true, time = true, status = 184, slider = true }
+    end,
+  },
+  -- Small cover, song and artist, the progress along the bottom edge. Under the mouse it opens
+  -- (h -> full) into the stacked layout, each row fading in as the edge passes it; it opens away
+  -- from the nearer screen edge (PinPeekEdge).
+  peek = {
+    name = "Compact, opens on hover", w = 220, h = 50, full = 92, cover = 32,
+    place = function(f)
+      songBlock(f, -4, 220)
+      bar(f, 6, 6, -44, true)   -- (the bottom edge when closed; the rows open out below it)
+      controlsRow(f, -61)
+      volumeRow(f, -81)
+      f.peekRows = { { need = 71, f.list, f.controls }, { need = 88, f.volume, f.volInline } }   -- (a row fades in over the 10 units before its need: never below the closed h)
+      return { artist = true, volume = true, time = true, status = 166, slider = true, peek = true }
     end,
   },
 }
 JB.LAYOUTS = LAYOUTS
-JB.LAYOUT_ORDER = { "bar", "stackedBelow", "stackedAbove", "slim", "card" }
+JB.LAYOUT_ORDER = { "bar", "stackedBelow", "stackedAbove", "slim", "card", "peek" }
 
 local function layout()
   return LAYOUTS[JB.db.layout] or LAYOUTS.bar
@@ -199,13 +260,27 @@ function JB:ApplyLook()
   local L, T = layout(), self:Theme()
   f:SetSize(L.w, L.h)
   f.cover:SetSize(L.cover, L.cover)
+  -- (rows the compact layout faded out come back in the others)
+  for _, el in ipairs({ f.list, f.controls, f.time, f.volume, f.volInline }) do el:SetAlpha(1) el:Show() end
+  put(f.shuffle, "LEFT", f.controls, "LEFT", 0, 0)   -- (back at the start of the group: controlsRow moves it)
+  -- the volume as the bar has it: speaker and number together (volumeRow spreads them out)
+  f.volume:SetWidth(44)   -- (room for "100%")
+  put(f.volText, "LEFT", f.speaker, "RIGHT", 4, 0)
+  f.volText:SetJustifyH("LEFT")
+  f.volText:Show()
   local shows = L.place(f)
   f.layoutShows = shows
   f.volume:SetShown(shows.volume)
+  f.volText:SetShown(shows.volNumber ~= false)
   f.time:SetShown(shows.time)
   f.status:SetWidth(shows.status)
   f.sub:SetWidth(shows.status)
+  f.peekLayout, f.peek, f.peekWant, f.peekIdle = shows.peek, 0, 0, 0
+  f.volInline:SetShown(shows.slider == true)
+  f.popVolume = shows.volume and not shows.slider
+  f.volPop:Hide()
   JB.UI.Skin(f, "bar", self.db.bgAlpha or 0.88)
+  JB.UI.Skin(f.volPop, "bar", math.max(0.95, self.db.bgAlpha or 0.88))
   local P = T.progress
   f.barBg:SetColorTexture(P.bg[1], P.bg[2], P.bg[3], P.bg[4])
   f.barBg:SetHeight(P.h)
@@ -221,7 +296,37 @@ function JB:ApplyLook()
   self:PlaceWidget()
   self:SendLook()
   if self.ApplyBrowserLook then self:ApplyBrowserLook() end
+  if f.peekLayout then self:ApplyPeek() end
+  self:HoldSmallCover()
   self:RefreshWidget()
+end
+
+-- A layout with a bigger cover (Card's) than the picture on screen was drawn for would stretch it
+-- and blur it for the second or two the companion takes to send a sharp one. Show the plain tile
+-- meanwhile; ShowArt puts the new picture in. If none comes (the LOOK went unseen), the old one
+-- comes back after a few seconds: blurry beats empty.
+function JB:HoldSmallCover()
+  local f = self.widget
+  if not (f.shownArt and f.coverPx) then return end
+  local need = layout().cover * self:PPU100() / 100
+  if f.coverPx >= need * 0.8 then
+    if f.coverHeld then
+      f.coverHeld = nil
+      f.cover:SetTexture(f.coverPath)
+    end
+    return
+  end
+  if f.coverHeld then return end
+  local held = {}
+  f.coverHeld = held
+  f.cover:SetColorTexture(0.15, 0.15, 0.17, 1)
+  C_Timer.After(5, function()
+    if f.coverHeld == held then
+      f.coverHeld = nil
+      f.cover:SetTexture(f.coverPath)
+      f.cover:SetTexCoord(0, 1, 0, 1)
+    end
+  end)
 end
 
 -- Tell the companion the cover size, accent colour, theme and font, so its pictures match. Only
@@ -233,6 +338,195 @@ function JB:SendLook()
   if arg ~= self.lookSent then
     self.lookSent = arg
     self:Send("LOOK", arg)
+  end
+end
+
+--------------------------------------------------------------------------------
+-- Volume: the slider and the mouse wheel
+--------------------------------------------------------------------------------
+
+-- Shows a new volume (0-100) at once; with `send`, tells the companion (one message: each is a
+-- flash in the corner). Turning it up unmutes, as the app does.
+function JB:SetVolumeTo(v, send)
+  local s = self.state
+  v = math.max(0, math.min(100, math.floor(v + 0.5)))
+  s.volume = v
+  if v > 0 then s.muted = false end
+  self:RefreshWidget()
+  if send then self:Command("V", tostring(v)) end
+end
+
+-- The mouse wheel: 5 a notch, shown at once and sent once the wheel rests.
+local wheelGen, wheelTarget = 0, nil
+function JB:WheelVolume(delta)
+  local from = wheelTarget or self.state.volume   -- (a record arriving meanwhile can hold the old one)
+  local v = math.max(0, math.min(100, from + (delta > 0 and 5 or -5)))
+  wheelTarget = v
+  self:SetVolumeTo(v)
+  wheelGen = wheelGen + 1
+  local mine = wheelGen
+  C_Timer.After(0.4, function()
+    if mine ~= wheelGen then return end
+    wheelTarget = nil
+    self:Command("V", tostring(v))
+  end)
+end
+
+-- A slider: a track, the fill (the accent; purple while Spoken dips the music, grey when muted)
+-- and a knob. Drag it, click along it or use the wheel; one message when the button's let go.
+function JB:VolumeSlider(parent)
+  local sl = CreateFrame("Frame", nil, parent)
+  sl:SetSize(100, 14)
+  sl:EnableMouse(true)
+  sl:EnableMouseWheel(true)
+  sl.track = sl:CreateTexture(nil, "ARTWORK")
+  sl.track:SetPoint("LEFT", sl, "LEFT", 0, 0)
+  sl.track:SetPoint("RIGHT", sl, "RIGHT", 0, 0)
+  sl.track:SetHeight(3)
+  sl.fill = sl:CreateTexture(nil, "ARTWORK", nil, 1)
+  sl.fill:SetPoint("LEFT", sl.track, "LEFT", 0, 0)
+  sl.fill:SetHeight(3)
+  sl.knob = sl:CreateTexture(nil, "OVERLAY")
+  sl.knob:SetTexture(M .. "dot")
+  sl.knob:SetTexCoord(0.36, 0.64, 0.36, 0.64)   -- (just the dot)
+  sl.knob:SetSize(9, 9)
+  local function cursor()
+    local left, w = sl:GetLeft(), sl:GetWidth()
+    if not left or not w or w <= 0 then return self.state.volume end
+    local x = GetCursorPosition() / sl:GetEffectiveScale()
+    return math.max(0, math.min(100, math.floor((x - left) / w * 100 + 0.5)))
+  end
+  function sl:Paint()
+    local s = JB.state
+    local v = sl.dragging and sl.value or s.volume
+    local w = sl.track:GetWidth()
+    sl.fill:SetWidth(math.max(0.01, w * v / 100))
+    sl.knob:ClearAllPoints()
+    sl.knob:SetPoint("CENTER", sl.track, "LEFT", w * v / 100, 0)
+    local P = JB:Theme().progress
+    sl.track:SetColorTexture(P.bg[1], P.bg[2], P.bg[3], math.max(P.bg[4], 0.8))
+    if s.muted then
+      sl.fill:SetColorTexture(JB:Colour("faint"))
+    elseif JB.ducked then
+      sl.fill:SetColorTexture(0.71, 0.55, 1)
+    else
+      sl.fill:SetColorTexture(JB:Accent())
+    end
+    sl.knob:SetVertexColor(JB:Colour("text"))
+  end
+  sl:SetScript("OnMouseDown", function(_, button)
+    if button ~= "LeftButton" then return end
+    sl.dragging, sl.value = true, cursor()
+    self:SetVolumeTo(sl.value)
+  end)
+  sl:SetScript("OnMouseUp", function()
+    if not sl.dragging then return end
+    sl.dragging = false
+    self:SetVolumeTo(sl.value, true)
+  end)
+  sl:SetScript("OnUpdate", function()
+    if not sl.dragging then return end
+    local v = cursor()
+    if v ~= sl.value then
+      sl.value = v
+      self:SetVolumeTo(v)
+    end
+  end)
+  sl:SetScript("OnMouseWheel", function(_, delta) self:WheelVolume(delta) end)
+  sl:SetScript("OnSizeChanged", function() sl:Paint() end)
+  return sl
+end
+
+-- The slider that comes out of the speaker and number: shown while the mouse is on them or on
+-- it, on the side of the player with more room (above it, low on the screen).
+function JB:VolumePop(elapsed)
+  local f = self.widget
+  local pop = f.volPop
+  if not f.volume:IsShown() then
+    pop:Hide()
+    return
+  end
+  if f.volume:IsMouseOver() or pop.slider.dragging or (pop:IsShown() and pop:IsMouseOver()) then
+    f.popIdle = 0
+    if not pop:IsShown() then
+      local _, cy = f:GetCenter()
+      local screenH = UIParent:GetHeight() * UIParent:GetEffectiveScale()
+      f.popAbove = not cy or cy * f:GetEffectiveScale() < screenH / 2
+      local vx = (f.volume:GetCenter() or 0) - (f:GetLeft() or 0)
+      local gap = 2 * JB.UI.Outset("bar") + 3
+      pop:ClearAllPoints()
+      if f.popAbove then
+        pop:SetPoint("BOTTOM", f, "TOPLEFT", vx, gap)
+      else
+        pop:SetPoint("TOP", f, "BOTTOMLEFT", vx, -gap)
+      end
+      pop:SetClampedToScreen(true)
+      pop:Show()
+      -- (the number too, when the player has no room for it)
+      local number = not f.volText:IsShown()
+      pop.text:SetShown(number)
+      pop.slider:SetPoint("RIGHT", pop, "RIGHT", number and -42 or -12, 0)
+      pop.slider:Paint()
+    end
+  elseif pop:IsShown() then
+    f.popIdle = (f.popIdle or 0) + elapsed
+    if f.popIdle > 0.35 then pop:Hide() end
+  end
+end
+
+--------------------------------------------------------------------------------
+-- The compact layout opening under the mouse
+--------------------------------------------------------------------------------
+
+local function smooth(t) return t * t * (3 - 2 * t) end
+
+-- Every frame: opens while the mouse is on it (or it's being used: seeking, the slider, the
+-- browser hanging off it), closes a moment after it leaves.
+function JB:Peek(elapsed)
+  local f = self.widget
+  -- (peekForce: held open for the showcase's pictures)
+  if f:IsMouseOver() or f.peekForce or f.seeking or f.volInline.dragging or (self.browser and self.browser:IsShown()) then
+    f.peekIdle, f.peekWant = 0, 1
+  else
+    f.peekIdle = f.peekIdle + elapsed
+    if f.peekIdle > 0.4 then f.peekWant = 0 end
+  end
+  if f.peek == f.peekWant then return end
+  if f.peek == 0 then self:PinPeekEdge() end
+  local step = elapsed / (f.peekWant == 1 and 0.2 or 0.16)
+  f.peek = f.peekWant == 1 and math.min(1, f.peek + step) or math.max(0, f.peek - step)
+  self:ApplyPeek()
+end
+
+-- The height for how far open it is, and each row's fade: a row shows as the edge passes it.
+function JB:ApplyPeek()
+  local f, L = self.widget, layout()
+  local h = L.h + (L.full - L.h) * smooth(f.peek)
+  f:SetHeight(h)
+  for _, row in ipairs(f.peekRows) do
+    local a = math.max(0, math.min(1, (h - row.need) / 10 + 1))
+    for _, el in ipairs(row) do
+      el:SetAlpha(a)
+      el:SetShown(a > 0)
+    end
+  end
+end
+
+-- Holds the compact layout by its top edge, so it opens downwards, or low on the screen by its
+-- bottom edge, so it opens upwards. `keep`: the same edge as before (after moving it).
+function JB:PinPeekEdge(keep)
+  local f = self.widget
+  local left, top, bottom = f:GetLeft(), f:GetTop(), f:GetBottom()
+  if not left or not top or not bottom then return end
+  if not keep or f.peekUp == nil then
+    local screenH = UIParent:GetHeight() * UIParent:GetEffectiveScale()
+    f.peekUp = (top + bottom) / 2 * f:GetEffectiveScale() < screenH / 2
+  end
+  f:ClearAllPoints()
+  if f.peekUp then
+    f:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left, bottom)
+  else
+    f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
   end
 end
 
@@ -265,7 +559,7 @@ function JB:CreateWidget()
 
   -- shuffle / previous / play / next, together
   f.controls = CreateFrame("Frame", nil, f)
-  f.controls:SetSize(86, 20)
+  f.controls:SetSize(86, 20)   -- (its sizes and gaps: controlsRow's PLAY_OFF_CENTRE counts on them)
   f.shuffle = iconButton(f.controls, "shuffle", 13, function()
     local s = self.state
     if not self:CanShuffle() then
@@ -277,60 +571,68 @@ function JB:CreateWidget()
     self:RefreshWidget()
     if self.RefreshBrowser then self:RefreshBrowser() end
     self:Command("S")
-  end, function()
-    return self:CanShuffle() and "Shuffle" or ("Shuffle: %s doesn't let other apps change it"):format(self:MusicName())
-  end, function(hover)
+  end, nil, function(hover)
     if not self.state.shuffle then return nil end
     if hover then return self:AccentLight() end
     return self:Accent()
   end)
   f.shuffle:SetPoint("LEFT")
-  f.prev = iconButton(f.controls, "prev", 16, function() self:Command("B") end, "Previous")
-  f.prev:SetPoint("LEFT", f.shuffle, "RIGHT", 8, 0)
+  f.prev = iconButton(f.controls, "prev", 16, function() self:Command("B") end)
+  f.prev:SetPoint("LEFT", f.controls, "LEFT", 13 + 8, 0)   -- (past shuffle, 13 wide; not tied to it: controlsRow moves shuffle away)
   f.play = iconButton(f.controls, "play", 20, function()
     local s = self.state
     s.position, s.anchor = self:Position(), GetTime()
     s.playing = not s.playing   -- show it straight away; the companion confirms
     self:RefreshWidget()
     self:Command("P")
-  end, "Play / pause")
+  end)
   f.play:SetPoint("LEFT", f.prev, "RIGHT", 6, 0)
-  f.next = iconButton(f.controls, "next", 16, function() self:Command("N") end, "Next")
+  f.next = iconButton(f.controls, "next", 16, function() self:Command("N") end)
   f.next:SetPoint("LEFT", f.play, "RIGHT", 6, 0)
 
-  -- volume: - 70 +, together
-  local function nudge(dir)
-    local s = self.state
-    s.volume = math.max(0, math.min(100, s.volume + dir * 5))
-    if dir > 0 then s.muted = false end
-    self:RefreshWidget()
-    self:Command(dir > 0 and "VU" or "VD")
-  end
+  -- volume: a speaker (click to mute) and the number. Hovering them brings out a slider just
+  -- outside the player (most layouts have no room for one); the compact layout has its own row.
+  -- The mouse wheel over any of it changes the volume too.
   f.volume = CreateFrame("Frame", nil, f)
-  f.volume:SetSize(50, 16)
-  f.volDown = iconButton(f.volume, "minus", 12, function() nudge(-1) end, "Quieter")
-  f.volDown:SetPoint("LEFT")
-  f.volText = f.volume:CreateFontString(nil, "OVERLAY")
-  self:SetFont(f.volText, 11)
-  f.volText:SetPoint("CENTER", f.volDown, "RIGHT", 13, 0)
-  f.vol = CreateFrame("Button", nil, f.volume)
-  f.vol:SetSize(24, 16)
-  f.vol:SetPoint("LEFT", f.volDown, "RIGHT", 1, 0)
-  f.vol:RegisterForClicks("LeftButtonUp")
-  f.vol.text = f.volText
-  f.vol:SetScript("OnClick", function()
+  f.volume:SetSize(44, 16)   -- (room for "100%")
+  -- (takes the mouse itself: hovering it is hovering the volume, not the player)
+  f.volume:EnableMouse(true)
+  f.volume:SetScript("OnMouseUp", function(_, button)
+    if button == "RightButton" and self.ToggleOptions then self:ToggleOptions() end
+  end)
+  f.volume:EnableMouseWheel(true)
+  f.volume:SetScript("OnMouseWheel", function(_, delta) self:WheelVolume(delta) end)
+  f.speaker = iconButton(f.volume, "speaker", 13, function()
     self.state.muted = not self.state.muted
     self:RefreshWidget()
     self:Command("M")
   end)
-  tip(f.vol, function()
-    return ("%s's volume (click to mute)%s\nPurple: dipped while Spoken reads"):format(self:MusicName(),
-      self:MusicApp() == "youtube" and "\nIn a browser, it's the whole browser's volume" or "")
-  end)
-  f.volUp = iconButton(f.volume, "plus", 12, function() nudge(1) end, "Louder")
-  f.volUp:SetPoint("LEFT", f.vol, "RIGHT", 1, 0)
+  f.speaker:SetPoint("LEFT")
+  f.speaker:EnableMouseWheel(true)
+  f.speaker:SetScript("OnMouseWheel", function(_, delta) self:WheelVolume(delta) end)
+  f.vol = f.speaker   -- (its older name)
+  f.volText = f.volume:CreateFontString(nil, "OVERLAY")
+  self:SetFont(f.volText, 11)
+  f.volText:SetPoint("LEFT", f.speaker, "RIGHT", 4, 0)
 
-  f.list = iconButton(f, "list", 15, function()
+  -- the slider that comes out on hover, and the compact layout's own
+  local pop = CreateFrame("Frame", nil, f)
+  f.volPop = pop
+  pop:SetSize(132, 22)
+  pop:SetFrameLevel(f:GetFrameLevel() + 20)
+  pop:EnableMouse(true)
+  pop:Hide()
+  pop.slider = self:VolumeSlider(pop)
+  pop.slider:SetPoint("LEFT", pop, "LEFT", 12, 0)
+  pop.slider:SetPoint("RIGHT", pop, "RIGHT", -12, 0)
+  -- the number, for a layout with no room for it beside the speaker (slim)
+  pop.text = pop:CreateFontString(nil, "OVERLAY")
+  self:SetFont(pop.text, 11)
+  pop.text:SetPoint("RIGHT", pop, "RIGHT", -10, 0)
+  pop.text:SetJustifyH("RIGHT")
+  f.volInline = self:VolumeSlider(f)
+
+  f.list = iconButton(f, "note", 15, function()
     if self.ToggleBrowser then
       self:ToggleBrowser()
     else  -- Browser.lua is new: some clients only load new files after a full restart
@@ -352,10 +654,73 @@ function JB:CreateWidget()
   f.bar:SetPoint("BOTTOMLEFT", f.barBg, "BOTTOMLEFT")
   f.bar:SetWidth(0.01)
 
+  -- seeking: click the progress bar, or press and slide along it. The bar and time follow the
+  -- mouse; one message goes when the button is let go (each message is a flash in the corner).
+  -- The area is taller than the line, so it's easy to hit.
+  local seek = CreateFrame("Frame", nil, f)
+  f.seek = seek
+  seek:SetPoint("LEFT", f.barBg, "LEFT", 0, 0)
+  seek:SetPoint("RIGHT", f.barBg, "RIGHT", 0, 0)
+  seek:SetHeight(10)
+  seek:EnableMouse(true)
+  local function seekTip()
+    if not f.seekHover and not f.seeking then return end
+    local text
+    if self:CanSeek() then
+      text = clock(self:SeekTarget())
+    elseif self:SeekNeedsUpdate() then
+      text = "Update the Cassette app to jump around in songs"
+    end
+    if text then
+      GameTooltip:SetOwner(seek, "ANCHOR_CURSOR")
+      GameTooltip:SetText(text, 1, 1, 1)
+      GameTooltip:Show()
+    else
+      GameTooltip:Hide()
+    end
+  end
+  f.seekTip = seekTip
+  seek:SetScript("OnEnter", function()
+    f.seekHover = true
+    f.barBg:SetHeight(self:Theme().progress.h + 2)   -- thicker under the mouse: it can be clicked
+    seekTip()
+  end)
+  seek:SetScript("OnLeave", function()
+    f.seekHover = false
+    if not f.seeking then f.barBg:SetHeight(self:Theme().progress.h) end
+    GameTooltip:Hide()
+  end)
+  seek:SetScript("OnMouseDown", function(_, button)
+    if button == "LeftButton" and self:CanSeek() then
+      f.seeking = true
+      self:UpdateProgress()
+    end
+  end)
+  seek:SetScript("OnMouseUp", function(_, button)
+    if button == "RightButton" then
+      if self.ToggleOptions then self:ToggleOptions() end
+      return
+    end
+    if not f.seeking then return end
+    f.seeking = false
+    if not f.seekHover then
+      f.barBg:SetHeight(self:Theme().progress.h)
+      GameTooltip:Hide()
+    end
+    if not self:CanSeek() then return end   -- (the song ended or the app went away meanwhile)
+    local s = self.state
+    local target = self:SeekTarget()
+    s.position, s.anchor = target, GetTime()   -- show it straight away; the companion confirms
+    self:RefreshWidget()
+    self:Command("SK", tostring(target))
+  end)
+
   -- moving (unless locked), options on right-click
   f:SetScript("OnDragStart", function() if not self.db.locked then f:StartMoving() end end)
   f:SetScript("OnDragStop", function()
     f:StopMovingOrSizing()
+    -- the compact layout: kept by the edge it opens from, so it closes back to the same place
+    if f.peekLayout then self:PinPeekEdge(true) end
     local p, _, rp, x, y = f:GetPoint()
     self.db.point = { p, "UIParent", rp, x, y }
     if self.PlaceBrowser then self:PlaceBrowser() end
@@ -365,12 +730,27 @@ function JB:CreateWidget()
       if self.ToggleOptions then self:ToggleOptions() end
     end
   end)
-  tip(f, "Cassette\nDrag to move, right-click for options")
+  -- (no tooltip of its own: the first-time setup says right-click opens the options)
 
   local acc = 0
   f:SetScript("OnUpdate", function(_, elapsed)
     scrollLine(f.title, elapsed)
     scrollLine(f.artist, elapsed)
+    if f.seeking or f.seekHover then  -- every frame, so the bar and tooltip keep up with the mouse
+      self:UpdateProgress()
+      f.seekTip()
+    end
+    -- (every frame; a mistake here would repeat every frame, so it's said once and stops)
+    if (f.peekLayout or f.popVolume) and not f.hoverFailed then
+      local ok, err = pcall(function()
+        if f.peekLayout then self:Peek(elapsed) end
+        if f.popVolume then self:VolumePop(elapsed) end
+      end)
+      if not ok then
+        f.hoverFailed = true
+        self:Print("the player's hover hit an error (please report it): " .. tostring(err))
+      end
+    end
     acc = acc + elapsed
     if acc < 0.1 then return end
     acc = 0
@@ -396,6 +776,7 @@ function JB:ShowArt(a, paths, sizes)
   local f = self.widget
   if not f or a ~= self.state.art then return end
   local ppu = self:PPU100() / 100
+  f.coverPath, f.coverPx, f.coverHeld = paths[1], sizes[1][1], nil
   f.cover:SetTexture(paths[1])
   f.cover:SetTexCoord(0, 1, 0, 1)
   for i, line in ipairs({ f.title, f.artist }) do
@@ -427,11 +808,36 @@ local function statusText(s)
   return nil
 end
 
+-- The app on the PC passes seeking on from 0.3.0 (updates.py's code: major x 1024 + minor x 32 + patch).
+JB.SEEKS = 3 * 32
+
+-- true when the app on the PC is known to be too old to seek
+function JB:SeekNeedsUpdate()
+  local s = self.state
+  return s.appOld or (s.appCode ~= nil and s.appCode < self.SEEKS)
+end
+
+function JB:CanSeek()
+  local f, s = self.widget, self.state
+  return f ~= nil and s.duration > 0 and not f.statusShown and not self:SeekNeedsUpdate()
+end
+
+-- Whole seconds into the song under the mouse, on the progress bar. Not the very end: that would
+-- skip to the next song.
+function JB:SeekTarget()
+  local f, s = self.widget, self.state
+  local left, w = f.seek:GetLeft(), f.seek:GetWidth()
+  local x = GetCursorPosition() / f.seek:GetEffectiveScale()
+  local frac = (left and w and w > 0) and math.max(0, math.min(1, (x - left) / w)) or 0
+  return math.max(0, math.min(math.floor(frac * s.duration), math.floor(s.duration) - 1))
+end
+
 function JB:UpdateProgress()
   local f, s = self.widget, self.state
   if not f then return end
+  if f.seeking and not self:CanSeek() then f.seeking = false end
   if s.duration > 0 and not f.statusShown then
-    local pos = self:Position()
+    local pos = f.seeking and self:SeekTarget() or self:Position()
     f.time:SetText(clock(pos) .. " / " .. clock(s.duration))
     f.bar:SetWidth(math.max(0.01, f.barBg:GetWidth() * math.min(1, pos / s.duration)))
   else
@@ -456,17 +862,19 @@ function JB:RefreshWidget()
   f.play.icon:SetTexture(M .. (s.playing and "pause" or "play"))
   f.shuffle:Paint()
   f.shuffle:SetAlpha(self:CanShuffle() and 1 or 0.35)   -- YouTube Music: can't be shuffled from here
+  f.volText:SetText(s.volume .. "%")
+  f.speaker.icon:SetTexture(M .. (s.muted and "muted" or "speaker"))
   if s.muted then
-    f.volText:SetText("mute")
-    f.volText:SetTextColor(0.9, 0.45, 0.45)
+    f.volText:SetTextColor(self:Colour("faint"))   -- (the speaker's cross says it's muted)
+  elseif self.ducked then
+    f.volText:SetTextColor(0.71, 0.55, 1)   -- Spoken's purple: dipped while it reads
   else
-    f.volText:SetText(tostring(s.volume))
-    if self.ducked then
-      f.volText:SetTextColor(0.71, 0.55, 1)   -- Spoken's purple: dipped while it reads
-    else
-      f.volText:SetTextColor(self:Colour("icon"))
-    end
+    f.volText:SetTextColor(self:Colour("icon"))
   end
+  f.volInline:Paint()
+  if f.volPop:IsShown() then f.volPop.slider:Paint() end
+  f.volPop.text:SetText(f.volText:GetText())
+  f.volPop.text:SetTextColor(f.volText:GetTextColor())
   if self.RefreshSetup then self:RefreshSetup() end
   if self.RefreshOptionsStatus then self:RefreshOptionsStatus() end
   self:UpdateProgress()

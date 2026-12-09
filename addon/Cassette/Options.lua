@@ -323,7 +323,8 @@ end)
 --------------------------------------------------------------------------------
 -- Showcase (/cassette showcase [search]): for the download pages' screenshots. Steps through
 -- each theme and layout, the browser, the options and the setup window; at each, asks the app
--- (SHOT) to save a picture of just that part of the screen. Puts everything back afterwards.
+-- (SHOT) to save a picture of just that part of the screen, and (CLIP) records the compact
+-- player opening and closing as a GIF. Puts everything back afterwards.
 --------------------------------------------------------------------------------
 
 -- The screen rectangle (pixels from the top-left) around some frames, with a margin.
@@ -412,6 +413,7 @@ function JB:Showcase(search)
   local function look(theme, layout)
     db.theme, db.layout, db.shown, db.scale, db.accent = theme, layout, true, 1.15, "spotify"
     db.point = { "TOPLEFT", "UIParent", "TOPLEFT", 60, -100 }   -- up and to the left, clear of your character
+    if self.widget then self.widget.peekForce = nil end
     self:ApplyLook()
   end
   -- the windows go there too, and back to where they were afterwards
@@ -446,9 +448,22 @@ function JB:Showcase(search)
   for _, theme in ipairs(UI.THEME_ORDER) do
     steps[#steps + 1] = { "theme-" .. theme, function() hideWindows() look(theme, "bar") end, function() return { self.widget } end }
   end
-  for _, layout in ipairs({ "stackedBelow", "stackedAbove", "slim", "card" }) do
+  for _, layout in ipairs({ "stackedBelow", "stackedAbove", "slim", "card", "peek" }) do
     steps[#steps + 1] = { "layout-" .. layout, function() look(mine, layout) end, function() return { self.widget } end }
   end
+  steps[#steps + 1] = { "layout-peek-open", function() look(mine, "peek") self.widget.peekForce = true end,
+    function() return { self.widget } end }
+  -- the compact player opening and closing, recorded by the app: the picture's area is the
+  -- closed player's, made taller by what opens (it's high on the screen: it opens downwards)
+  steps[#steps + 1] = { "peek-hover", function() look(mine, "peek") end, function() return { self.widget } end,
+    clip = function(x, y, w, h)
+      local f, L = self.widget, self.LAYOUTS.peek
+      local _, ph = GetPhysicalScreenSize()
+      h = h + math.ceil((L.full - L.h) * f:GetEffectiveScale() * ph / 768)
+      self:Send("CLIP", ("peek-hover %d %d %d %d %d"):format(x, y, w, h, 4200))
+      C_Timer.After(0.9, function() f.peekForce = true end)
+      C_Timer.After(2.7, function() f.peekForce = nil end)
+    end, wait = 5 }
   steps[#steps + 1] = { "browser-liked", function()
     look(mine, "bar")
     if not (self.browser and self.browser:IsShown()) then self:ToggleBrowser() end
@@ -478,6 +493,7 @@ function JB:Showcase(search)
     if done then return end
     done = true
     pcall(hideWindows)
+    if self.widget then self.widget.peekForce = nil end
     db.theme, db.layout, db.point, db.scale, db.shown = saved.theme, saved.layout, saved.point, saved.scale, saved.shown
     db.accent = saved.accent
     self.playerOutOfShot = nil
@@ -505,15 +521,19 @@ function JB:Showcase(search)
     C_Timer.After(4, function()
       local shot, why = pcall(function()
         local x, y, w, h = shotRect(step[3]())
-        if x then self:Send("SHOT", ("%s %d %d %d %d"):format(step[1], x, y, w, h)) end
+        if x and step.clip then
+          step.clip(x, y, w, h)
+        elseif x then
+          self:Send("SHOT", ("%s %d %d %d %d"):format(step[1], x, y, w, h))
+        end
       end)
       if not shot then self:Print("showcase: " .. tostring(why)) end
-      C_Timer.After(1, nextStep)
+      C_Timer.After(step.wait or 1, nextStep)
     end)
   end
   C_Timer.After(3, function()   -- time to read the message first
     hideInterface()
     nextStep()
   end)
-  C_Timer.After(#steps * 5 + 20, finish)   -- the watchdog
+  C_Timer.After(#steps * 5 + 30, finish)   -- the watchdog (the GIF takes a few seconds more)
 end

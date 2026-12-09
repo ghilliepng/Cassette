@@ -14,13 +14,107 @@ steps = [
   ("record arrives", 'Cassette:ApplyRecord({1, 159, 3, time() % 4096, 1 + 8 + 70 * 16, 0})'),
   ("art shows", 'Cassette:ShowArt(1, {"cv1", "ti1", "ar1"}, {{48, 48}, {400, 19}, {60, 17}})'),
   ("widget ticks + marquee", 'for i = 1, 200 do _mock_update(0.05) end'),
-  ("buttons", 'local f = Cassette.widget; f.play.scripts.OnClick(); f.next.scripts.OnClick(); f.prev.scripts.OnClick(); f.volUp.scripts.OnClick(); f.volDown.scripts.OnClick(); f.vol.scripts.OnClick(); f.scripts.OnMouseUp(f, "RightButton"); f.scripts.OnDragStart(); f.scripts.OnDragStop(); _mock_timers()'),
+  ("buttons", 'local f = Cassette.widget; f.play.scripts.OnClick(); f.next.scripts.OnClick(); f.prev.scripts.OnClick(); f.volume.scripts.OnMouseWheel(f.volume, 1); f.volume.scripts.OnMouseWheel(f.volume, -1); f.speaker.scripts.OnClick(); f.scripts.OnMouseUp(f, "RightButton"); f.scripts.OnDragStart(); f.scripts.OnDragStop(); _mock_timers()'),
   ("tooltips", 'local f = Cassette.widget; f.play.scripts.OnEnter(f.play); f.play.scripts.OnLeave(f.play)'),
   ("unanswered click: a quiet check first, the song stays", 'for i = 1, 180 do _mock_update(0.05) end; assert(Cassette.state.connected, "warned before checking")'),
   ("...and only if that goes unanswered too, the status", 'for i = 1, 180 do _mock_update(0.05) end; assert(Cassette.state.connected == false, "should notice no answer")'),
   ("the player's shuffle button turns shuffle on and off", 'local before = Cassette.state.shuffle; Cassette.widget.shuffle.scripts.OnClick(); assert(Cassette.state.shuffle ~= before); Cassette.widget.shuffle.scripts.OnClick(); assert(Cassette.state.shuffle == before)'),
   ("nothing playing", 'Cassette:ApplyRecord({0, 0, 0, time() % 4096, 8 + 50 * 16, 0}); assert(Cassette.widget.statusShown)'),
   ("spotify closed", 'Cassette:ApplyRecord({0, 0, 0, time() % 4096, 0, 0})'),
+  # the progress bar: 120 units wide from x = 10, at scale 0.64 (the mock's); the song is 159 s
+  ("seek: playing again, app 0.3.0", 'Cassette:ApplyRecord({1, 159, 3, time() % 4096, 1 + 8 + 70 * 16, 0}); Cassette:ShowArt(1, {"cv1", "ti1", "ar1"}, {{48, 48}, {400, 19}, {60, 17}}); Cassette.state.appCode = Cassette.SEEKS; assert(Cassette:CanSeek(), "should be seekable")'),
+  ("seek: click halfway sends SK 79 and shows it",
+   'local sent = {}; local real = Cassette.Command; Cassette.Command = function(self, c, a) sent[#sent + 1] = c .. " " .. (a or "") end; '
+   'local b = Cassette.widget.seek; _cursorX = (10 + 60) * 0.64; b.scripts.OnEnter(b); b.scripts.OnMouseDown(b, "LeftButton"); '
+   'assert(Cassette.widget.seeking); _mock_update(0.05); assert(Cassette.widget.time.text:find("^1:19"), Cassette.widget.time.text); '
+   'b.scripts.OnMouseUp(b, "LeftButton"); b.scripts.OnLeave(b); Cassette.Command = real; '
+   'assert(#sent == 1 and sent[1] == "SK 79", sent[1]); assert(math.floor(Cassette.state.position) == 79); assert(not Cassette.widget.seeking)'),
+  ("seek: dragged past the end stops a second short",
+   'local sent = {}; local real = Cassette.Command; Cassette.Command = function(self, c, a) sent[#sent + 1] = a end; '
+   'local b = Cassette.widget.seek; _cursorX = 1000; b.scripts.OnMouseDown(b, "LeftButton"); b.scripts.OnMouseUp(b, "LeftButton"); Cassette.Command = real; '
+   'assert(sent[1] == "158", sent[1])'),
+  ("seek: app older than 0.3.0 sends nothing, says to update",
+   'local sent = {}; local real = Cassette.Command; Cassette.Command = function(self, c, a) sent[#sent + 1] = c end; '
+   'Cassette.state.appCode = 2 * 32 + 3; local b = Cassette.widget.seek; b.scripts.OnEnter(b); b.scripts.OnMouseDown(b, "LeftButton"); b.scripts.OnMouseUp(b, "LeftButton"); b.scripts.OnLeave(b); '
+   'Cassette.Command = real; Cassette.state.appCode = Cassette.SEEKS; assert(#sent == 0)'),
+  ("seek: right-click on the bar opens the options", 'local b = Cassette.widget.seek; b.scripts.OnMouseUp(b, "RightButton")'),
+  ("seek: nothing playing, nothing to seek", 'Cassette:ApplyRecord({0, 0, 0, time() % 4096, 8 + 50 * 16, 0}); assert(not Cassette:CanSeek())'),
+  # the volume: speaker and number, a slider coming out on hover (slider: 100 units wide from x = 10)
+  ("volume: hovering the speaker and number brings out the slider, gone a moment after the mouse leaves",
+   'CassetteDB.layout = "bar"; Cassette:ApplyLook(); local f = Cassette.widget; assert(f.popVolume and not f.volPop.shown); '
+   'f.volume._over = true; _mock_update(0.05); assert(f.volPop.shown, "no slider"); f.volume._over = false; '
+   '_mock_update(0.2); assert(f.volPop.shown, "gone too soon"); _mock_update(0.3); assert(not f.volPop.shown, "stayed")'),
+  ("volume: dragging the slider shows the volume as it goes, sends one V when let go, and unmutes",
+   "local sent = {}; local real = Cassette.Command; Cassette.Command = function(self, c, a) sent[#sent + 1] = c .. ' ' .. (a or '') end; "
+   'local f = Cassette.widget; local sl = f.volPop.slider; Cassette.state.muted = true; '
+   '_cursorX = (10 + 25) * 0.64; sl.scripts.OnMouseDown(sl, "LeftButton"); _cursorX = (10 + 40) * 0.64; _mock_update(0.1); '
+   'assert(Cassette.state.volume == 40 and f.volText.text == "40%", f.volText.text); assert(#sent == 0, "sent while dragging"); '
+   'sl.scripts.OnMouseUp(sl, "LeftButton"); Cassette.Command = real; assert(#sent == 1 and sent[1] == "V 40", sent[1]); '
+   'assert(not Cassette.state.muted, "still muted")'),
+  ("volume: the wheel moves it 5 a notch, and sends once it rests",
+   "local sent = {}; local real = Cassette.Command; Cassette.Command = function(self, c, a) sent[#sent + 1] = c .. ' ' .. (a or '') end; "
+   'local f = Cassette.widget; Cassette.state.volume = 40; for i = 1, 3 do f.volume.scripts.OnMouseWheel(f.volume, 1) end; '
+   'assert(Cassette.state.volume == 55, Cassette.state.volume); assert(#sent == 0, "sent every notch"); _mock_update(0.5); '
+   'Cassette.Command = real; assert(#sent == 1 and sent[1] == "V 55", tostring(sent[1]))'),
+  ("volume: the speaker mutes, and shows it crossed",
+   'local f = Cassette.widget; f.speaker.scripts.OnClick(); assert(Cassette.state.muted); assert(f.speaker.icon.path:find("muted$"), f.speaker.icon.path); '
+   'f.speaker.scripts.OnClick(); assert(f.speaker.icon.path:find("speaker$"))'),
+  ("the browser button is a music note", 'assert(Cassette.widget.list.icon.path:find("note$"), Cassette.widget.list.icon.path)'),
+  # the compact layout: 50 units closed, 92 open
+  ("compact layout: closed, it's the cover, song and artist only",
+   'CassetteDB.layout = "peek"; Cassette:ApplyLook(); local f = Cassette.widget; assert(f.h == 50, f.h); '
+   'assert(not f.controls.shown and not f.volume.shown and not f.list.shown and not f.volInline.shown, "rows showing"); assert(f.time.shown, "no time beside the artist"); '
+   'assert(not f.popVolume, "a pop-out slider as well")'),
+  ("compact layout: the mouse on it opens it smoothly, the rows fading in as it grows",
+   'local f = Cassette.widget; f._over = true; _mock_update(0.1); assert(f.h > 50 and f.h < 92, "not part-way: " .. f.h); '
+   '_mock_update(0.2); assert(f.h == 92, f.h); assert(f.controls.shown and f.controls.alpha == 1 and f.volInline.shown and f.volInline.alpha == 1)'),
+  ("compact layout: stays open a moment after the mouse leaves, then closes",
+   'local f = Cassette.widget; f._over = false; _mock_update(0.3); assert(f.h == 92, "closed too soon"); _mock_update(0.4); '
+   'assert(f.h == 50, f.h); assert(not f.controls.shown)'),
+  ("compact layout: stays open while the browser is open",
+   'local f = Cassette.widget; f._over = true; _mock_update(0.3); f.list.scripts.OnClick(); assert(Cassette.browser:IsShown(), "no browser"); '
+   'f._over = false; _mock_update(1); assert(f.h == 92, f.h); Cassette:ToggleBrowser(); _mock_update(1); assert(f.h == 50, f.h)'),
+  ("compact layout: its own slider sets the volume",
+   "local sent = {}; local real = Cassette.Command; Cassette.Command = function(self, c, a) sent[#sent + 1] = c .. ' ' .. (a or '') end; "
+   'local f = Cassette.widget; f._over = true; _mock_update(0.3); local sl = f.volInline; _cursorX = (10 + 70) * 0.64; '
+   'sl.scripts.OnMouseDown(sl, "LeftButton"); sl.scripts.OnMouseUp(sl, "LeftButton"); f._over = false; _mock_update(1); Cassette.Command = real; '
+   'assert(sent[1] == "V 70", tostring(sent[1]))'),
+  ("stacked and card, straight after the closed compact one: the volume row with its slider, no pop-out",
+   'for _, key in ipairs({ "stackedBelow", "stackedAbove", "card" }) do CassetteDB.layout = key; Cassette:ApplyLook(); local f = Cassette.widget; '
+   'assert(f.volInline.shown and f.volInline.alpha == 1 and not f.popVolume and f.controls.shown, key .. ": no slider"); assert(f.h == Cassette.LAYOUTS[key].h, key); '
+   'f.volume._over = true; _mock_update(0.3); f.volume._over = false; assert(f.h == Cassette.LAYOUTS[key].h and not f.volPop.shown, key .. " moved") end'),
+  ("slim: hovering the speaker brings out the slider with the number",
+   'CassetteDB.layout = "slim"; Cassette:ApplyLook(); local f = Cassette.widget; Cassette.state.volume = 35; Cassette:RefreshWidget(); '
+   'assert(f.popVolume and f.volume.shown and not f.volText.shown); f.volume._over = true; _mock_update(0.05); f.volume._over = false; '
+   'assert(f.volPop.shown and f.volPop.text.shown and f.volPop.text.text == "35%", tostring(f.volPop.text.text)); _mock_update(1); assert(not f.volPop.shown)'),
+  ("...and in the bar, the number stays beside the speaker, not in the slider",
+   'CassetteDB.layout = "bar"; Cassette:ApplyLook(); local f = Cassette.widget; assert(f.volText.shown); f.volume._over = true; _mock_update(0.05); f.volume._over = false; '
+   'assert(f.volPop.shown and not f.volPop.text.shown); _mock_update(1)'),
+  ("another layout brings the rows back",
+   'CassetteDB.layout = "bar"; Cassette:ApplyLook(); local f = Cassette.widget; assert(f.h == 48 and f.controls.shown and f.controls.alpha == 1 and f.volume.shown); '
+   'assert(not f.volInline.shown)'),
+  ("stacked, card and compact: shuffle at the left edge, the note at the right, the same distance in; the bar and slim keep it in the group",
+   'local f = Cassette.widget; for _, key in ipairs({ "stackedBelow", "stackedAbove", "card", "peek" }) do CassetteDB.layout = key; Cassette:ApplyLook(); '
+   'local a, n = f.shuffle.anchor, f.list.anchor; assert(a[1] == "LEFT" and a[2] == f and a[3] == "TOPLEFT" and a[4] == 9, key); assert(n[1] == "RIGHT" and n[2] == f and n[3] == "TOPRIGHT" and n[4] == -9 and n[5] == a[5], key .. ": note") end; '
+   'assert(f.prev.anchor[2] == f.controls and f.play.anchor[2] == f.prev and f.next.anchor[2] == f.play, "previous, play and next must stay in the group, not follow shuffle"); '
+   'for _, key in ipairs({ "bar", "slim" }) do CassetteDB.layout = key; Cassette:ApplyLook(); '
+   'local a = f.shuffle.anchor; assert(a[1] == "LEFT" and a[2] == f.controls and a[4] == 0, key) end'),
+  # the mock's ppu is 1.2 (scale 0.64 on 1440 lines): card's 188-unit cover wants about 225 pixels
+  ("card with the bar's small cover: the plain tile, not a stretched blur, until the sharp one comes",
+   'Cassette:ApplyRecord({1, 159, 3, time() % 4096, 1 + 8 + 70 * 16, 0}); _mock_update(3); CassetteDB.layout = "bar"; Cassette:ApplyLook(); Cassette:ShowArt(1, {"cv1", "ti1", "ar1"}, {{48, 48}, {400, 19}, {60, 17}}); local f = Cassette.widget; '
+   'assert(not f.coverHeld, "held in bar"); f.cover.color = nil; CassetteDB.layout = "card"; Cassette:ApplyLook(); '
+   'assert(f.coverHeld, "held: px " .. tostring(f.coverPx) .. " ppu " .. Cassette:PPU100() .. " art " .. tostring(Cassette.state.art)); assert(f.cover.color, "no tile"); f.cover.path = nil; '
+   'Cassette:ShowArt(1, {"cv9", "ti9", "ar9"}, {{226, 226}, {400, 19}, {60, 17}}); assert(not f.coverHeld and f.cover.path == "cv9"); '
+   '_mock_update(6); assert(f.cover.path == "cv9", "the old timer put the small one back: " .. tostring(f.cover.path))'),
+  ("...and if no sharp one comes, the small one is back after 5 s",
+   'CassetteDB.layout = "bar"; Cassette:ApplyLook(); Cassette:ShowArt(1, {"cv1", "ti1", "ar1"}, {{48, 48}, {400, 19}, {60, 17}}); local f = Cassette.widget; '
+   'CassetteDB.layout = "card"; Cassette:ApplyLook(); assert(f.coverHeld); f.cover.path = nil; _mock_update(4); assert(f.coverHeld); '
+   '_mock_update(1.5); assert(not f.coverHeld and f.cover.path == "cv1")'),
+  ("...or straight away on going back to a small layout",
+   'local f = Cassette.widget; CassetteDB.layout = "card"; Cassette:ApplyLook(); _mock_update(6); assert(not f.coverHeld, "the 5 s are up: shown"); '
+   'CassetteDB.layout = "bar"; Cassette:ApplyLook(); Cassette:ShowArt(1, {"cv1", "ti1", "ar1"}, {{48, 48}, {400, 19}, {60, 17}}); '
+   'CassetteDB.layout = "card"; Cassette:ApplyLook(); assert(f.coverHeld); f.cover.path = nil; '
+   'CassetteDB.layout = "stackedBelow"; Cassette:ApplyLook(); assert(not f.coverHeld and f.cover.path == "cv1")'),
   ("slash commands", 'for _, c in ipairs({"", "", "lock", "unlock", "scale 1.3", "reset", "status", "help"}) do SlashCmdList.CASSETTE(c) end'),
   ("logout", '_mock_fire("PLAYER_LOGOUT"); assert(CassetteDB.cursors.mail >= 0)'),
   ("display change", '_mock_fire("UI_SCALE_CHANGED"); _mock_timers()'),

@@ -50,7 +50,11 @@ local function mock(kind)
     elseif k == "SetParent" then f = function(self, p) self.parent = p end
     elseif k == "GetParent" then f = function(self) return self.parent end
     elseif k == "GetEffectiveScale" then f = function() return 0.64 end
+    elseif k == "IsMouseOver" then f = function(self) return rawget(self, "_over") == true end   -- (set f._over = true to hover it)
+    elseif k == "GetFrameLevel" then f = function(self) return self.level or 1 end
+    elseif k == "SetFrameLevel" then f = function(self, l) self.level = l end
     elseif k == "GetPoint" then f = function() return "BOTTOMRIGHT", nil, "BOTTOMRIGHT", -40, 60 end
+    elseif k == "SetPoint" then f = function(self, p, rel, rp, x, y) self.anchor = { p, rel, rp, x, y } end   -- (the last one: tests check placings)
     elseif k == "SetAlpha" then f = function(self, a) self.alpha = a end
     elseif k == "GetAlpha" then f = function(self) return self.alpha or 1 end
     elseif k == "SetShown" then f = function(self, v) self.shown = v and true or false end
@@ -103,6 +107,8 @@ local function runDue()
   end
 end
 function GetTime() return clock end
+_cursorX = 0
+function GetCursorPosition() return _cursorX, 0 end
 function time() return os.time() end
 date = os.date
 function GetPhysicalScreenSize() return 2560, 1440 end

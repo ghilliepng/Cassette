@@ -5,7 +5,7 @@
 # Cassette
 
 **Control your music from inside World of Warcraft:** Spotify, or YouTube Music and Apple Music in beta. A
-compact player with the song that's playing, its cover, a live progress bar and the controls,
+compact player with the song that's playing, its cover, a live progress bar you can click to jump around the song, and the controls,
 right in your UI. It can also turn
 your music down while the [Spoken](https://www.curseforge.com/wow/addons/spoken) addon reads
 NPC dialogue.
@@ -15,7 +15,7 @@ Made for **WoW Forever**. Windows only.
 ## Features
 
 - **The player:** song, artist and cover, updated the moment the song changes, with play/pause,
-  previous, next, shuffle and volume. Five layouts (bar, stacked with the controls below, stacked with them above, slim and card) and three themes:
+  previous, next, shuffle and volume. Six layouts (bar, stacked with the controls below, stacked with them above, slim, card, and compact, which opens when you point at it) and three themes:
   Classic, Modern and EllesmereUI.
 - **Spotify, YouTube Music or Apple Music:** pick one in the options. YouTube Music and Apple
   Music are in **beta**, so they may not work fully yet. YouTube Music works in a
@@ -157,9 +157,13 @@ you anywhere.
 
 <img src="docs/screenshots/themes.png" width="480" alt="The player in the Classic, Modern and EllesmereUI themes">
 
-**Five layouts:** bar (above), card, stacked with the controls below or above, and slim.
+**Six layouts:** bar (above), card, stacked with the controls below or above, compact, and slim.
 
-<img src="docs/screenshots/layouts.png" width="640" alt="The card, stacked and slim layouts">
+<img src="docs/screenshots/layouts.png" width="640" alt="The card, stacked, compact and slim layouts">
+
+**Compact** shows just the song until you point at it, then opens into the full player.
+
+<img src="docs/screenshots/compact.gif" width="351" alt="The compact layout opening under the mouse">
 
 **Search** for songs, albums and artists, and play them from the list.
 

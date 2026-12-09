@@ -2,7 +2,7 @@
 media controls, and its volume through the Windows mixer.
 
 Windows' media session (the one behind the volume pop-up) gives the song, artist, album, cover,
-length, position and play state, and takes play/pause/next/previous/shuffle. It works with any
+length, position and play state, and takes play/pause/next/previous/shuffle and seeking. It works with any
 account and needs no sign-in. Volume is the app's slider in the Windows mixer, so game sound is
 never touched.
 """
@@ -16,6 +16,7 @@ from dataclasses import dataclass, field, replace
 from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as Manager
 from winrt.windows.storage.streams import Buffer, InputStreamOptions
 
+import browsertabs
 import players
 
 PLAYING = 4  # GlobalSystemMediaTransportControlsSessionPlaybackStatus.PLAYING
@@ -62,6 +63,8 @@ class Spotify(threading.Thread):
         self.lock = threading.Lock()
         self.opened_at = 0.0
         self.start_spotify = None       # play with no Spotify session: start it some other way
+        self.tabs = browsertabs.TabCheck(log)   # YouTube Music in a browser: only YouTube tabs' sound
+        self.held = False   # showing YouTube's video while another tab has the browser's controls
 
     def set_app(self, app):
         """Follow another app from the next look (about a third of a second). The one left behind
@@ -70,7 +73,7 @@ class Spotify(threading.Thread):
         app = players.known(app)
         if app != self.app:
             old, playing = self.session, self.player.playing
-            self.app = app
+            self.app, self.held = app, False
             self.log(f"following {players.NAMES[app]}")
             if old is not None and playing:
                 asyncio.run_coroutine_threadsafe(self._pause(old), self.loop)
@@ -100,17 +103,42 @@ class Spotify(threading.Thread):
             await asyncio.sleep(0.3)
 
     async def _poll(self, manager):
-        found = {}
+        found, held = {}, None
         for s in manager.get_sessions():
             app_id = s.source_app_user_model_id or ""
-            if players.rank(self.app, app_id):
+            fit = players.rank(self.app, app_id)
+            if fit == 1 and self.app == "youtube":   # a browser: its sound may be any tab's
+                props = await s.try_get_media_properties_async()
+                yes = self.tabs.is_youtube(app_id, props.title or "")
+                if yes is None:   # its tabs are being read (about a second)
+                    if app_id == self.app_id:
+                        return    # (the player stays as it is meanwhile)
+                    continue
+                if not yes:
+                    if app_id == self.app_id:
+                        held = app_id   # (the browser followed, its controls now on another tab)
+                    continue
+            if fit:
                 found[app_id] = (s, s.get_playback_info().playback_status == PLAYING)
         app_id = players.pick(self.app, [(a, v[1]) for a, v in found.items()], self.app_id)
         session = found[app_id][0] if app_id else None
+        old = self.player
+        if session is None and held and old.available:
+            # Another tab's video took the browser's controls (it has one set for all its tabs, and
+            # they stay with the tab that last played). Keep YouTube's video in the player, paused,
+            # with the artist line saying how to carry on: a play from the game would reach the
+            # other tab, so it isn't sent (_command). They come back when YouTube plays in its tab.
+            if not self.held:
+                self.log("the browser's controls are on another tab's sound: keeping YouTube's video, paused")
+                hint = f"Paused: press play in {players.browser_name(held)} to carry on"
+                self._set(replace(old, position=old.position_now(), sample=time.time(), playing=False,
+                                  artist=hint, key=old.key + "|held"), "pause")   # (a new key: redrawn)
+            self.session, self.held = None, True
+            return
+        self.held = False
         if app_id != self.app_id:
             self.log(f"music from {app_id}" if app_id else f"no {players.NAMES[self.app]} to follow")
         self.session, self.app_id = session, app_id
-        old = self.player
         if session is None:
             if old.available:
                 self._set(replace(Player(), volume=old.volume, muted=old.muted), "closed")
@@ -190,6 +218,9 @@ class Spotify(threading.Thread):
 
     async def _command(self, name):
         s = self.session
+        if s is None and self.held:
+            self.log(f"{name}: not sent, the browser's controls are on another tab's sound")
+            return
         if s is None:
             if name in ("toggle", "play") and time.time() - self.opened_at > 10:
                 self.opened_at = time.time()   # (one window, however often play is pressed)
@@ -210,6 +241,26 @@ class Spotify(threading.Thread):
                 await s.try_change_shuffle_active_async(not self.player.shuffle)
             else:
                 self.log(f"{players.NAMES[self.app]} doesn't take shuffle from other apps")
+
+    def seek(self, seconds):
+        asyncio.run_coroutine_threadsafe(self._seek(seconds), self.loop)
+
+    async def _seek(self, seconds):
+        """Jump to `seconds` into the song (the player's progress bar). The next look sees the new
+        position and tells the game."""
+        s = self.session
+        if s is None:
+            return
+        if not s.get_playback_info().controls.is_playback_position_enabled:
+            self.log(f"{players.NAMES[self.app]} doesn't take seeking from other apps")
+            return
+        t = s.get_timeline_properties()
+        start, end = _seconds(t.start_time), _seconds(t.end_time)
+        target = start + max(0.0, seconds)
+        if end > start:
+            target = min(target, max(start, end - 1))   # not the very end: that skips the song
+        if not await s.try_change_playback_position_async(round(target * 10_000_000)):  # (100 ns units)
+            self.log(f"{players.NAMES[self.app]} didn't take the new position")
 
     def open_spotify(self):
         """Spotify itself (the in-game browser plays on Spotify, whichever app is followed)."""
@@ -299,7 +350,10 @@ class Mixer(threading.Thread):
         self._apply()
 
     def _set(self, volume):
+        """The player's slider (V): a volume above 0 unmutes too, like turning it up."""
         self.volume = max(0, min(100, int(volume)))
+        if self.muted and self.volume > 0:
+            self._mute(False)
         self._apply()
 
     def _mute(self, on=None):

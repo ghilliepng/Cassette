@@ -69,6 +69,37 @@ def listing():
     return im
 
 
+def note():
+    """Two beamed notes: the browser (your music)."""
+    im, d = canvas()
+    for x in (0.22, 0.58):   # the heads, tilted ovals
+        head = Image.new("RGBA", (S, S), (255, 255, 255, 0))
+        ImageDraw.Draw(head).ellipse((S * x, S * 0.64, S * (x + 0.22), S * 0.80), fill=WHITE)
+        head = head.rotate(20, center=(S * (x + 0.11), S * 0.72), resample=Image.Resampling.BICUBIC)
+        im.alpha_composite(head)
+    w = S * 0.065
+    d.rectangle((S * 0.375, S * 0.26, S * 0.375 + w, S * 0.72), fill=WHITE)   # stems
+    d.rectangle((S * 0.735, S * 0.18, S * 0.735 + w, S * 0.64), fill=WHITE)
+    d.polygon([(S * 0.375, S * 0.24), (S * 0.80, S * 0.14), (S * 0.80, S * 0.27), (S * 0.375, S * 0.37)], fill=WHITE)
+    return im
+
+
+def speaker(waves):
+    """A speaker: with sound waves, or with a cross (muted)."""
+    im, d = canvas()
+    d.rectangle((S * 0.12, S * 0.38, S * 0.26, S * 0.62), fill=WHITE)
+    d.polygon([(S * 0.24, S * 0.38), (S * 0.46, S * 0.20), (S * 0.46, S * 0.80), (S * 0.24, S * 0.62)], fill=WHITE)
+    w = round(S * 0.07)
+    if waves:
+        for r in (0.16, 0.30):
+            box = (S * (0.46 - r), S * (0.50 - r), S * (0.46 + r), S * (0.50 + r))
+            d.arc(box, -48, 48, fill=WHITE, width=w)
+    else:
+        d.line((S * 0.58, S * 0.36, S * 0.86, S * 0.64), fill=WHITE, width=w)
+        d.line((S * 0.86, S * 0.36, S * 0.58, S * 0.64), fill=WHITE, width=w)
+    return im
+
+
 def close():
     im, d = canvas()
     w = S * 0.09
@@ -120,7 +151,8 @@ def icon():
 def main():
     os.makedirs(OUT, exist_ok=True)
     for name, im in [("play", play()), ("pause", pause()), ("next", skip(True)), ("prev", skip(False)),
-                     ("minus", minus()), ("plus", plus()), ("list", listing()),
+                     ("minus", minus()), ("plus", plus()), ("list", listing()), ("note", note()),
+                     ("speaker", speaker(True)), ("muted", speaker(False)),
                      ("close", close()), ("left", chevron(False)), ("right", chevron(True)),
                      ("shuffle", shuffle()), ("check", check()), ("dot", dot())]:
         save(name, im)
