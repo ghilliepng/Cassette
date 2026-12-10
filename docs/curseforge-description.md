@@ -10,6 +10,8 @@ live progress bar you can click to jump around the song, and the controls, right
 - **Spotify, YouTube Music or Apple Music:** YouTube Music works in your browser, its
   installed app or a desktop app (in a browser, it follows your YouTube tabs only); Apple Music in
   its app or iTunes. YouTube Music and Apple Music are in **beta**, so they may not work fully yet.
+- **Like songs:** a heart beside the title saves the song to your Spotify Liked Songs (or type
+  `/cassette like`).
 - **Your Spotify:** playlists, liked songs, and search for songs, albums and artists, in a
   scrolling browser. The song that's playing is highlighted.
 - **Out of the way when you want:** a minimap icon shows or hides the player, and an option
@@ -17,7 +19,7 @@ live progress bar you can click to jump around the song, and the controls, right
 - **Quieter during dialogue:** with [Spoken](https://www.curseforge.com/wow/addons/spoken), your
   music turns down while NPCs talk, and back up when they finish.
 - **Highly customisable:** six layouts (one opens when you point at it), three themes (Classic, Modern, EllesmereUI), any accent
-  colour (including your class colour), plus adjustable size and background opacity.
+  colour (including your class colour), plus adjustable size and background opacity, and an equalizer in place of the cover if you like.
 
 ## Planned features
 
@@ -35,7 +37,7 @@ because Cassette is free and isn't signed with a paid certificate. Click **More 
 **Run anyway**. All of Cassette's code is public on GitHub, and each release lists a
 checksum so you can check your download is the real one.
 
-Playlists, liked songs and search are Spotify's, and need Spotify Premium. The player works with
+Playlists, liked songs, search and the like button are Spotify's, and need Spotify Premium. The player works with
 any account. With YouTube Music in a browser, the volume is the whole browser's, and shuffle stays
 in YouTube Music.
 

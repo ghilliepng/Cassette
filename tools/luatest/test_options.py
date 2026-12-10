@@ -52,7 +52,13 @@ steps = [
     ("class colour: the accent becomes the class colour and the companion is told",
      'CassetteDB.accent = "class"; Cassette:ApplyLook(); local r, g, b = Cassette:Accent(); assert(r == 1 and b == 0.41); '
      'assert(last("LOOK"):match(" 255 245 105 "), last("LOOK"))'),
+    ("(watching for the options' last button)", 'local button = Cassette.UI.Button; Cassette.UI.Button = function(p, label, ...) '
+     'local b = button(p, label, ...); if label == "Reset position" then resetButton = b end; return b end'),
     ("right-click opens the options", 'Cassette.widget.scripts.OnMouseUp(Cassette.widget, "RightButton"); assert(CassetteOptions and CassetteOptions.shown)'),
+    ("the left column fits in the window (the last button above the bottom edge)",
+     'local y = resetButton.anchor[5]; assert(y - 22 > -CassetteOptions.h + 8, "reset button at " .. y .. ", window " .. CassetteOptions.h)'),
+    ("the like button and equalizer checkboxes set their options",
+     'assert(CassetteDB.showLike == true and CassetteDB.coverEq == false)'),
     ("the options window builds all its controls", 'assert(#Cassette.UI.refreshers > 20, #Cassette.UI.refreshers); Cassette.UI.RefreshAll()'),
     ("Escape closes it", 'local found = false; for _, n in ipairs(UISpecialFrames) do if n == "CassetteOptions" then found = true end end; assert(found)'),
     ("/tape options toggles it", 'SlashCmdList.CASSETTE("options"); assert(not CassetteOptions.shown); SlashCmdList.CASSETTE("options"); assert(CassetteOptions.shown)'),
@@ -118,13 +124,33 @@ steps = [
      'assert(printed[#printed]:find("0.1.2 is out"), printed[#printed]); '
      'Cassette.options:Show(); Cassette:RefreshOptionsStatus(); '
      'assert(Cassette.options.spotifyStatus.text:find("new version of the app is out: 0.1.2")); assert(Cassette.options.updateButton.shown)'),
+    ("...and a window offers it at once",
+     'assert(CassetteAppUpdate and CassetteAppUpdate.shown, "no window"); '
+     'assert(Cassette.appOffer.text.text:find("Version 0.1.2") and Cassette.appOffer.text.text:find("you have 0.1.1"), Cassette.appOffer.text.text)'),
+    ("...not in combat: after the fight",
+     'Cassette.options:Hide(); CassetteAppUpdate:Hide(); CassetteDB.appOffered = nil; local fight = true; InCombatLockdown = function() return fight end; '
+     'Cassette:OfferAppUpdate(); _mock_update(1); assert(not CassetteAppUpdate.shown, "popped up in combat"); '
+     'fight = false; _mock_fire("PLAYER_REGEN_ENABLED"); _mock_update(3); assert(CassetteAppUpdate.shown, "no window after the fight")'),
+    ("...once per version: Later closes it, and it doesn't come back",
+     'CassetteAppUpdate:Hide(); Cassette.toldAppNews = nil; Cassette:ReadAppInfo(1); _mock_update(10); '
+     'assert(not CassetteAppUpdate.shown, "offered the same version twice"); assert(CassetteDB.appOffered == "0.1.2")'),
+    ("...Update now asks the app to update itself",
+     'Cassette.state.connected = true; CassetteDB.appOffered = nil; Cassette:OfferAppUpdate(); assert(CassetteAppUpdate.shown); local n = #sent; '
+     'Cassette.appOffer.now.scripts.OnClick(); assert(not CassetteAppUpdate.shown); assert(sent[#sent] and sent[#sent]:match("^UPDATE"), tostring(sent[#sent])); '
+     'Cassette.state.appUpdating, Cassette.state.appNewest = nil, "0.1.2"; Cassette.options:Show()'),
     ("Update app asks the app to update itself, and the button goes",
      'Cassette:UpdateApp(); assert(last("UPDATE"), "no UPDATE sent"); assert(not Cassette.options.updateButton.shown); '
      'assert(Cassette.options.spotifyStatus.text:find("Updating the app to 0.1.2"))'),
     ("up to date: no news, no button",
-     'local n = #printed; Cassette.toldAppNews, Cassette.state.appUpdating = nil, nil; FILES["app_1"] = Cassette.NumberSize(0); '
+     'local n = #printed; Cassette.toldAppNews, Cassette.state.appUpdating = nil, nil; '
+     'FILES["app_0"], FILES["app_1"] = Cassette.NumberSize(Cassette.APP_WANTED), Cassette.NumberSize(0); '
      'Cassette:ReadAppInfo(1); _mock_update(1); assert(Cassette.state.appNewest == nil and #printed == n, printed[#printed]); '
      'assert(not Cassette.options.updateButton.shown)'),
+    ("an app older than this addon needs, that hasn't seen the release yet: offered the version needed",
+     'Cassette.state.connected = true; local n = #printed; Cassette.toldAppNews = nil; FILES["app_0"], FILES["app_1"] = Cassette.NumberSize(Cassette.APP_WANTED - 1), Cassette.NumberSize(0); '
+     'Cassette:ReadAppInfo(1); _mock_update(1); Cassette.state.connected = true; Cassette:RefreshOptionsStatus(); local want = ("%d.%d.%d"):format(math.floor(Cassette.APP_WANTED / 1024), math.floor(Cassette.APP_WANTED / 32) % 32, Cassette.APP_WANTED % 32); '
+     'assert(Cassette.state.appNewest == want, tostring(Cassette.state.appNewest)); assert(printed[#printed]:find(want .. " is out"), printed[#printed]); '
+     'assert(Cassette.options.updateButton.shown, "no button: connected " .. tostring(Cassette.state.connected) .. ", options " .. tostring(Cassette.options.shown)); Cassette.state.appNewest, Cassette.toldAppNews = nil, nil'),
     ("an app from before updates (no version files): told to get the new one by hand",
      'FILES["app_0"], FILES["app_1"] = { 0, 0 }, { 0, 0 }; Cassette.state.appVersion = nil; Cassette:ReadAppInfo(1); _mock_update(30); '
      'assert(Cassette.state.appOld); assert(printed[#printed]:find("out of date") and printed[#printed]:find("releases/latest"), printed[#printed]); '

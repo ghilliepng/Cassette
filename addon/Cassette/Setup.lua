@@ -198,14 +198,14 @@ function JB:StartSetup()
 end
 
 -- "What's new", for players who'd done the setup before this version: shown once.
-JB.NEWS = "0.3.0"
+JB.NEWS = "0.3.1"
 local NEWS_TEXT = {   -- (the first words in the accent colour)
-  { "Compact:", " a new player style that shows just the song, and opens out to the controls when "
-    .. "your mouse is over it." },
-  { "Jump around a song:", " click or drag along the progress bar." },
-  { "Volume slider:", " in every style. Scroll over the volume to change it, click the speaker to mute." },
-  { "Refreshed look:", " Stacked and Card are redone, and the music note opens your playlists." },
-  { "YouTube Music", " now only follows YouTube tabs, not everything your browser plays." },
+  { "Like songs:", " click the heart beside the song's title to save it to your Spotify Liked Songs, "
+    .. "or click again to remove it. It's in the Stacked, Card and Compact styles; in any style, type "
+    .. "/cassette like or /cassette unlike. You can hide the heart in the options." },
+  { "Equalizer:", " moving bars in place of the album art, if you like. Turn it on or off in the options." },
+  { "App updates:", " when a new Cassette app is out, a window offers it, and it updates in a few "
+    .. "seconds without leaving the game." },
 }
 
 function JB:ShowNews()
@@ -221,11 +221,11 @@ function JB:ShowNews()
       fs:SetSpacing(3)
       f.lines[i] = fs
     end
-    -- the new style, one click away (it hides once that's the style)
-    f.try = UI.Button(f, "Try Compact", 120, function()
-      JB.db.layout = "peek"
-      JB:ApplyLook()
-      if JB.RefreshOptions then JB:RefreshOptions() end
+    -- the equalizer, one click away (it hides once it's on)
+    f.try = UI.Button(f, "Try the equalizer", 130, function()
+      JB.db.coverEq = true
+      JB:RefreshWidget()
+      JB.UI.RefreshAll()
       JB:RefreshNews()
     end)
     f.appLine = UI.Text(f, 11.5, "dim")
@@ -264,7 +264,7 @@ function JB:RefreshNews()
     fs:SetText(hex .. NEWS_TEXT[i][1] .. "|r" .. NEWS_TEXT[i][2])
     y = y - height(fs, 2) - 10
   end
-  f.try:SetShown(JB.db.layout ~= "peek")
+  f.try:SetShown(JB.db.coverEq ~= true)
   if f.try:IsShown() then
     f.try:ClearAllPoints()
     f.try:SetPoint("TOPLEFT", 16, y - 2)
@@ -287,4 +287,54 @@ function JB:RefreshNews()
   end
   f.update:SetShown(s.appNewest and s.connected and not s.appUpdating and true or false)
   f:SetHeight(-y + 52)
+end
+
+-- A new app on GitHub: a small window offers it as soon as the app says so, once per version (the
+-- chat line in AppNews says it every session). Not with the first-time setup, nor when the What's
+-- new window is showing or due (it says so itself, with its own Update app button), and not in
+-- combat: it waits for the fight to end.
+function JB:OfferAppUpdate()
+  local s = self.state
+  local v = s.appNewest
+  if not v or not s.connected or s.appUpdating or self.db.appOffered == v then return end
+  if self.setup and self.setup:IsShown() then return end   -- (next session, then)
+  if (self.news and self.news:IsShown()) or (self.db.setupDone and self.db.newsSeen ~= JB.NEWS) then
+    self.db.appOffered = v
+    return
+  end
+  if InCombatLockdown and InCombatLockdown() then
+    if not self.offerWaiter then
+      self.offerWaiter = CreateFrame("Frame")
+      self.offerWaiter:SetScript("OnEvent", function(w)
+        w:UnregisterAllEvents()
+        C_Timer.After(2, function() self:OfferAppUpdate() end)
+      end)
+    end
+    self.offerWaiter:RegisterEvent("PLAYER_REGEN_ENABLED")
+    return
+  end
+  self.db.appOffered = v
+  local f = self.appOffer
+  if not f then
+    local w = 340
+    f = UI.Window("CassetteAppUpdate", w, 150, "Cassette app update")
+    self.appOffer = f
+    f.text = UI.Text(f, 11.5)
+    f.text:SetWidth(w - 32)
+    f.text:SetSpacing(3)
+    f.text:SetPoint("TOPLEFT", 16, -42)
+    f.now = UI.Button(f, "Update now", 110, function()
+      f:Hide()
+      JB:UpdateApp()
+    end, true)
+    f.now:SetPoint("BOTTOMRIGHT", -16, 16)
+    local later = UI.Button(f, "Later", 90, function() f:Hide() end)
+    later:SetPoint("RIGHT", f.now, "LEFT", -8, 0)
+  end
+  local r, g, b = self:Accent()
+  f.text:SetText(("|cff%02x%02x%02x%s|r of the Cassette app is out (you have %s).\n"
+    .. "It takes a few seconds and starts again by itself. Your music keeps playing.")
+    :format(r * 255, g * 255, b * 255, "Version " .. v, s.appVersion or "an older one"))
+  f:SetHeight(42 + height(f.text, 3) + 16 + 22 + 16)
+  f:Show()
 end

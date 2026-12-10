@@ -138,6 +138,24 @@ def dot():
     return im
 
 
+def heart(filled):
+    """The like button: filled (liked) or an outline (the same heart, stroked as wide as the
+    shuffle arrows)."""
+    import math
+    pts = []
+    for i in range(240):
+        t = 2 * math.pi * i / 240
+        x = 16 * math.sin(t) ** 3
+        y = 13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t)
+        pts.append((S * (0.5 + x * 0.39 / 17), S * (0.47 - y * 0.39 / 17)))
+    im, d = canvas()
+    if filled:
+        d.polygon(pts, fill=WHITE)
+    else:
+        d.line(pts + pts[:2], fill=WHITE, width=round(S * 0.08), joint="curve")
+    return im
+
+
 def icon():
     im, d = canvas()
     d.rounded_rectangle((S * 0.03, S * 0.03, S * 0.97, S * 0.97), S * 0.22, fill=(30, 215, 96, 255))
@@ -154,7 +172,8 @@ def main():
                      ("minus", minus()), ("plus", plus()), ("list", listing()), ("note", note()),
                      ("speaker", speaker(True)), ("muted", speaker(False)),
                      ("close", close()), ("left", chevron(False)), ("right", chevron(True)),
-                     ("shuffle", shuffle()), ("check", check()), ("dot", dot())]:
+                     ("shuffle", shuffle()), ("check", check()), ("dot", dot()),
+                     ("heart", heart(False)), ("liked", heart(True))]:
         save(name, im)
     tga.write(os.path.join(OUT, "sentinel.tga"), tga.blank(65, 1))
     print("media written to", OUT)

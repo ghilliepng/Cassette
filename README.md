@@ -16,7 +16,9 @@ Made for **WoW Forever**. Windows only.
 
 - **The player:** song, artist and cover, updated the moment the song changes, with play/pause,
   previous, next, shuffle and volume. Six layouts (bar, stacked with the controls below, stacked with them above, slim, card, and compact, which opens when you point at it) and three themes:
-  Classic, Modern and EllesmereUI.
+  Classic, Modern and EllesmereUI. An option swaps the cover for an equalizer.
+- **Like songs** (Spotify): a heart beside the title saves the song to your Liked Songs, in the
+  stacked, card and compact layouts; `/cassette like` works in any.
 - **Spotify, YouTube Music or Apple Music:** pick one in the options. YouTube Music and Apple
   Music are in **beta**, so they may not work fully yet. YouTube Music works in a
   browser, its installed web app or a desktop app; Apple Music in its app or iTunes. See
@@ -26,8 +28,8 @@ Made for **WoW Forever**. Windows only.
 - **Quieter during dialogue:** with Spoken installed, Spotify turns down while it reads to you, and
   stays down until it's finished, even if you walk away.
 - **Settings:** right-click the player, or type `/cassette options`.
-- **Keeps itself up to date:** when there's a new version of the app, the game and the tray say
-  so, and one click installs it.
+- **Keeps itself up to date:** when there's a new version of the app, a window in game offers it
+  (the tray says so too), and one click installs it without leaving the game.
 
 ## Planned features
 
@@ -101,7 +103,7 @@ pauses the one you leave.
 
 - **Play, pause, skip and volume** work with any Spotify account, through Windows' own media
   controls. No sign-in is needed.
-- **Playlists, liked songs and search** need **Spotify Premium** and a one-time connection.
+- **Playlists, liked songs, search and the like button** need **Spotify Premium** and a one-time connection.
   Spotify asks every player to create their own (free) developer app for this. The *Connect
   Spotify* window in the Cassette app walks you through it in about two minutes.
 
@@ -138,6 +140,7 @@ you anywhere.
 | `/cassette` | show or hide the player |
 | `/cassette options` | settings |
 | `/cassette setup` | the first-time setup again |
+| `/cassette like`, `/cassette unlike` | save the song that's playing to your Liked Songs, or take it out (Spotify) |
 | `/cassette update` | install a new version of the app, when there is one |
 | `/cassette duck 30` | how low the music goes during dialogue (% of your volume) |
 | `/cassette status` | connection details, for troubleshooting |
@@ -148,8 +151,8 @@ you anywhere.
 - **App:** Python 3.12. `companion\cassette.py` is the app; `tools\build_app.py` builds
   `Cassette.exe` and the installer (needs PyInstaller and Inno Setup 7).
 - **Tests:** `tools\luatest\run_all.py` (the addon, against a WoW stand-in), plus
-  `tools\test_browse.py`, `tools\sim_protocol.py`, `tools\test_duck.py`, `tools\test_players.py`
-  and `tools\test_updates.py`.
+  `tools\test_browse.py`, `tools\sim_protocol.py`, `tools\test_duck.py`, `tools\test_players.py`,
+  `tools\test_likes.py` and `tools\test_updates.py`.
 
 ## Screenshots
 

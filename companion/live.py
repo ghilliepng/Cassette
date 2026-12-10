@@ -8,6 +8,12 @@ files in the addon's live folder and fills each one in just before the addon rea
   r<n>_<f>.tga    record n, fields 0-6: art, length, position, when, flags, view, checksum.
                   flags: 1 playing, 2 shuffle, 4 muted, 8 music app open, volume x 16,
                   2048 Spotify account connected (for the browser).
+                  art: + 1024 x the heart (likes.py: 0 don't know, 1 not liked, 2 liked,
+                  3 Spotify names no song), only for addons that said CAPS 1
+                  (older ones would take it for another picture).
+                  view: + 1024 x this app's start (1-3, a new one each time it starts: the game
+                  knows an update has finished when it changes; 0 for a minute after an update
+                  from the game failed), for those addons too.
   cv/ti/ar<a>.tga art a: cover, title strip, artist strip.
   v<n>_<f>.tga    view n (a page of the in-game browser), fields 0-4: kind, page, pages, rows,
                   checksum; pg<n>.tga is its picture.
@@ -49,6 +55,7 @@ class Session:
         self.nonce, self.record, self.art, self.view, self.ppu = nonce, record, art, view, ppu
         self.anchor_mail, self.anchor_time = mail, when   # from the addon's last message
         self.songs = 0                                    # song changes published since then
+        self.caps = 0                                     # what the addon understands (CAPS): 1 the heart
 
 
 class Live:
@@ -75,6 +82,9 @@ class Live:
         self.cover_units = render.COVER_UNITS  # the widget's cover size, from the game's LOOK message
         self.look = "ellesmere"                   # the addon's theme (text colours, shadow)
         self.accent = render.GREEN_RGB         # the accent colour (kept for the browser's pages)
+        self.like = 0                          # the heart (likes.py), sent to addons that know it
+        self.boot = 1                          # this start of the app, 1-3 (restore_session moves it on)
+        self.failed_until = 0.0                # an update failed: start 0 in records until then
 
     def set_look(self, cover_units, font, look="ellesmere", accent=None):
         """The player's layout changed its cover size, or the font or theme changed: redraw the art."""
@@ -124,8 +134,8 @@ class Live:
         s = self.session
         if not self.state_path or s is None:
             return
-        data = dict(nonce=s.nonce, mail=s.anchor_mail, when=s.anchor_time, songs=s.songs, ppu=s.ppu,
-                    record=self.next_record, art=self.next_art, view=self.next_view, saved=self.clock(),
+        data = dict(nonce=s.nonce, mail=s.anchor_mail, when=s.anchor_time, songs=s.songs, ppu=s.ppu, caps=s.caps,
+                    record=self.next_record, art=self.next_art, view=self.next_view, saved=self.clock(), boot=self.boot,
                     cover=self.cover_units, font=self.ui_font, look=self.look, accent=list(self.accent))
         try:
             with open(self.state_path, "w", encoding="utf-8") as f:
@@ -142,11 +152,14 @@ class Live:
             d["when"], d["view"]  # sessions saved by older versions don't have these
         except (OSError, ValueError, TypeError, KeyError):
             return False
+        prev = d.get("boot", 0)   # (apps before 0.3.1 don't say: 0)
+        self.boot = (prev % 3 + 1) if isinstance(prev, int) else 1
         if self.clock() - d.get("saved", 0) > 12 * 3600:
             return False
         with self.lock:
             self.session = Session(d["nonce"], d["mail"], d["record"], d["art"], d["view"], d["ppu"], d["when"])
             self.session.songs = d.get("songs", 0)
+            self.session.caps = d.get("caps", 0)
             self.next_record, self.next_art, self.next_view = d["record"], d["art"], d["view"]
             self.cover_units = d.get("cover", self.cover_units)
             self.look = d.get("look", self.look)
@@ -208,6 +221,39 @@ class Live:
         with self.lock:
             self._publish()
 
+    def set_caps(self, caps):
+        """CAPS <n>: what this session's addon understands (1: the heart)."""
+        with self.lock:
+            s = self.session
+            if s is None or s.caps == caps:
+                return
+            s.caps = caps
+            self.save_session()
+            self._publish()   # (the heart, and this start's number: just updated, the game is waiting on it)
+
+    FAILED_FOR = 60   # seconds the game is told an update failed (it reads every few seconds)
+
+    def update_started(self):
+        """UPDATE from the game: a failure from before no longer counts (the next record says so)."""
+        with self.lock:
+            self.failed_until = 0.0
+
+    def update_failed(self):
+        """The update the game asked for didn't happen: tell it now."""
+        with self.lock:
+            self.failed_until = self.clock() + self.FAILED_FOR
+            self._publish()
+
+    def set_like(self, like, publish=True):
+        """The heart for the song playing (likes.py). `publish`: send it now (else with the next record)."""
+        with self.lock:
+            if like == self.like:
+                return
+            self.like = like
+            s = self.session
+            if publish and s is not None and s.caps:
+                self._publish()
+
     def ack(self, since):
         """After a command: if nothing has been published since, publish anyway, so the addon
         knows we heard it (volume up at 100 changes nothing, for example)."""
@@ -259,7 +305,11 @@ class Live:
         now = self.clock()
         when = int(now)  # whole seconds, like the addon's time(); the position is as of then
         position = max(0.0, p.position_now() - ((now - when) if p.playing else 0))
-        fields = [art, min(4095, round(p.duration)), min(4095, int(position)), when % 4096, flags, self.view]
+        if art and s.caps:
+            art += 1024 * self.like
+        start = 0 if now < self.failed_until else self.boot
+        view = self.view + (1024 * start if s.caps else 0)
+        fields = [art, min(4095, round(p.duration)), min(4095, int(position)), when % 4096, flags, view]
         fields.append((sum(fields) + s.nonce) % 4096)
         for f, v in enumerate(fields):
             tga.write(self.path(f"r{n}_{f}"), tga.number(v))

@@ -115,6 +115,62 @@ steps = [
    'CassetteDB.layout = "bar"; Cassette:ApplyLook(); Cassette:ShowArt(1, {"cv1", "ti1", "ar1"}, {{48, 48}, {400, 19}, {60, 17}}); '
    'CassetteDB.layout = "card"; Cassette:ApplyLook(); assert(f.coverHeld); f.cover.path = nil; '
    'CassetteDB.layout = "stackedBelow"; Cassette:ApplyLook(); assert(not f.coverHeld and f.cover.path == "cv1")'),
+  # the heart (Spotify's Liked Songs): the art number carries it, + 1024 x (0 don't know, 1 no, 2 liked)
+  ("heart: a liked song shows a filled heart at the title's end in the stacked layouts",
+   'Cassette.state.appCode = Cassette.LIKES; CassetteDB.musicApp = "spotify"; '
+   'Cassette:ApplyRecord({1 + 2 * 1024, 159, 3, time() % 4096, 1 + 8 + 70 * 16 + 2048, 0}); Cassette:ShowArt(1, {"cv1", "ti1", "ar1"}, {{48, 48}, {400, 19}, {60, 17}}); '
+   'assert(Cassette.state.art == 1 and Cassette.state.like == 2, "art " .. Cassette.state.art .. " like " .. Cassette.state.like); '
+   'for _, key in ipairs({ "stackedBelow", "stackedAbove", "card", "peek" }) do CassetteDB.layout = key; Cassette:ApplyLook(); local f = Cassette.widget; '
+   'assert(f.like.shown, key .. ": no heart"); assert(f.like.icon.path:find("liked$"), key .. ": " .. tostring(f.like.icon.path)); assert(f.like.alpha == 1, key); '
+   'assert(math.abs(f.title.w - (f.titleW - 18)) < 0.01, key .. ": title keeps its width " .. f.title.w) end'),
+  ("heart: none in the bar and slim layouts (the title keeps its width)",
+   'for _, key in ipairs({ "bar", "slim" }) do CassetteDB.layout = key; Cassette:ApplyLook(); local f = Cassette.widget; assert(not f.like.shown, key); assert(f.title.w == f.titleW, key) end'),
+  ("heart: click unlikes at once (LK 0); a record already on its way doesn't undo it; the app's answer does",
+   'CassetteDB.layout = "stackedBelow"; Cassette:ApplyLook(); local f = Cassette.widget; '
+   'local sent = {}; local real = Cassette.Command; Cassette.Command = function(self, c, a) sent[#sent + 1] = c .. " " .. tostring(a) end; '
+   'f.like.scripts.OnClick(); Cassette.Command = real; assert(sent[1] == "LK 0", sent[1]); assert(Cassette.state.like == 1); assert(f.like.icon.path:find("heart$")); '
+   'Cassette:ApplyRecord({1 + 2 * 1024, 159, 4, time() % 4096, 1 + 8 + 70 * 16 + 2048, 0}); assert(Cassette.state.like == 1, "a stale record undid the click"); '
+   'Cassette:ApplyRecord({1 + 1 * 1024, 159, 5, time() % 4096, 1 + 8 + 70 * 16 + 2048, 0}); assert(Cassette.state.like == 1 and not Cassette.state.likeHeld); '
+   'Cassette:ApplyRecord({1 + 2 * 1024, 159, 6, time() % 4096, 1 + 8 + 70 * 16 + 2048, 0}); assert(Cassette.state.like == 2, "liked in Spotify: shows")'),
+  ("heart: a new song drops the held click", 'Cassette.state.like, Cassette.state.likeHeld = 1, GetTime() + 5; '
+   'Cassette:ApplyRecord({2 + 0 * 1024, 200, 0, time() % 4096, 1 + 8 + 70 * 16 + 2048, 0}); assert(Cassette.state.like == 0 and not Cassette.state.likeHeld); '
+   'assert(Cassette.widget.like.alpha < 1, "faint while the app checks")'),
+  ("heart: not known yet, a click asks the app to swap (LK with nothing)",
+   'local sent = {}; local real = Cassette.Command; Cassette.Command = function(self, c, a) sent[#sent + 1] = c .. " " .. tostring(a) end; '
+   'Cassette.widget.like.scripts.OnClick(); Cassette.Command = real; assert(sent[1] == "LK nil", sent[1])'),
+  ("heart: Spotify not connected: faint, says why, sends nothing",
+   'Cassette:ApplyRecord({2 + 1 * 1024, 200, 1, time() % 4096, 1 + 8 + 70 * 16, 0}); local f = Cassette.widget; assert(f.like.shown and f.like.alpha < 1); '
+   'local sent = {}; local real = Cassette.Command; Cassette.Command = function(self, c, a) sent[#sent + 1] = c end; f.like.scripts.OnClick(); Cassette.Command = real; '
+   'assert(#sent == 0); assert(Cassette:LikeBlocked():find("Connect Spotify"))'),
+  ("heart: an app before 0.3.1: says to update",
+   'Cassette:ApplyRecord({2 + 1 * 1024, 200, 2, time() % 4096, 1 + 8 + 70 * 16 + 2048, 0}); Cassette.state.appCode = 3 * 32; '
+   'assert(Cassette:LikeBlocked():find("Update")); Cassette.state.appCode = Cassette.LIKES; assert(Cassette:LikeBlocked() == nil)'),
+  ("heart: Spotify names no song (paused): faint, says to press play, sends nothing; playing brings it back",
+   'Cassette:ApplyRecord({2 + 3 * 1024, 200, 3, time() % 4096, 8 + 70 * 16 + 2048, 0}); local f = Cassette.widget; '
+   'assert(Cassette.state.art == 2 and Cassette.state.like == 3); assert(f.like.shown and f.like.alpha < 1); '
+   'assert(f.like.icon.path:find("heart$")); assert(Cassette:LikeBlocked():find("press play")); '
+   'local sent = {}; local real = Cassette.Command; Cassette.Command = function(self, c, a) sent[#sent + 1] = c end; f.like.scripts.OnClick(); '
+   'SlashCmdList.CASSETTE("like"); Cassette.Command = real; assert(#sent == 0, table.concat(sent, ",")); '
+   'Cassette:ApplyRecord({2 + 2 * 1024, 200, 4, time() % 4096, 1 + 8 + 70 * 16 + 2048, 0}); assert(Cassette.state.like == 2 and Cassette:LikeBlocked() == nil and f.like.alpha == 1)'),
+  ("heart: not for YouTube Music", 'CassetteDB.musicApp = "youtube"; Cassette:RefreshWidget(); assert(not Cassette.widget.like.shown); CassetteDB.musicApp = "spotify"; Cassette:RefreshWidget(); assert(Cassette.widget.like.shown)'),
+  ("heart: the option hides it (and gives the title its room back); /tape like still works",
+   'CassetteDB.showLike = false; Cassette:RefreshWidget(); local f = Cassette.widget; assert(not f.like.shown); assert(f.title.w == f.titleW); '
+   'CassetteDB.showLike = true; Cassette:RefreshWidget(); assert(f.like.shown)'),
+  ("equalizer: the option swaps the cover for bars in the accent colour",
+   'local f = Cassette.widget; assert(f.cover.shown ~= false and not f.eq.shown); CassetteDB.coverEq = true; Cassette:RefreshWidget(); '
+   'assert(f.eq.shown and f.cover.shown == false); assert(f.eq.n == 5, f.eq.n); '
+   'local r, g, b = Cassette:Accent(); local c = f.eq.bars[1].color or {}; assert(c[1] == r and c[2] == g, tostring(c[1]))'),
+  ("equalizer: dances while playing, settles low when paused",
+   'local f = Cassette.widget; Cassette.state.playing = true; local seen = {}; '
+   'for i = 1, 40 do _mock_update(0.05); seen[math.floor(f.eq.bars[3].h)] = true end; local n = 0; for _ in pairs(seen) do n = n + 1 end; assert(n >= 4, "barely moved: " .. n); '
+   'Cassette.state.playing = false; for i = 1, 40 do _mock_update(0.05) end; for i = 1, 5 do assert(f.eq.bars[i].h <= 3, i .. ": " .. f.eq.bars[i].h) end'),
+  ("equalizer: 9 bars in the card's big square, 4 in slim's; off brings the cover back",
+   'CassetteDB.layout = "card"; Cassette:ApplyLook(); local f = Cassette.widget; assert(f.eq.n == 9 and f.eq.bars[9].shown); '
+   'CassetteDB.layout = "slim"; Cassette:ApplyLook(); assert(f.eq.n == 4 and not f.eq.bars[5].shown); '
+   'CassetteDB.coverEq = false; CassetteDB.layout = "stackedBelow"; Cassette:ApplyLook(); assert(f.cover.shown and not f.eq.shown); assert(not f.eqFailed)'),
+  ("/tape like and /tape unlike send LK 1 and LK 0",
+   'local sent = {}; local real = Cassette.Command; Cassette.Command = function(self, c, a) sent[#sent + 1] = c .. " " .. tostring(a) end; '
+   'SlashCmdList.CASSETTE("like"); SlashCmdList.CASSETTE("unlike"); Cassette.Command = real; assert(sent[1] == "LK 1" and sent[2] == "LK 0", table.concat(sent, ","))'),
   ("slash commands", 'for _, c in ipairs({"", "", "lock", "unlock", "scale 1.3", "reset", "status", "help"}) do SlashCmdList.CASSETTE(c) end'),
   ("logout", '_mock_fire("PLAYER_LOGOUT"); assert(CassetteDB.cursors.mail >= 0)'),
   ("display change", '_mock_fire("UI_SCALE_CHANGED"); _mock_timers()'),

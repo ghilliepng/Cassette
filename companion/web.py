@@ -280,6 +280,15 @@ class WebApi:
     def liked(self, offset, limit=50):
         return self.call("GET", "/me/tracks", {"offset": offset, "limit": limit})
 
+    # Liked Songs. Spotify's February 2026 rules closed /me/tracks/contains and saving through
+    # /me/tracks to Development Mode apps (403); /me/library, which takes uris, works.
+    def is_liked(self, uri):
+        r = self.call("GET", "/me/library/contains", {"uris": uri})
+        return bool(r and r[0]) if isinstance(r, list) else False
+
+    def set_liked(self, uri, liked):
+        self.call("PUT" if liked else "DELETE", "/me/library", {"uris": uri})
+
     def album_tracks(self, aid, offset, limit=50):
         return self.call("GET", f"/albums/{aid}/tracks", {"offset": offset, "limit": limit})
 

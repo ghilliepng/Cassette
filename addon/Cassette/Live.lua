@@ -8,8 +8,12 @@
 --                 Holds the number of the newest record.
 --   r<n>_<f>      record n, fields 0-6: art, length (s), position (s), when (time() mod 4096),
 --                 flags (1 playing, 2 shuffle, 4 muted, 8 Spotify open, volume x 16, 2048 Spotify
---                 account connected), view, checksum.
+--                 account connected), view, checksum. The art carries the heart too, + 1024 x
+--                 (0 don't know, 1 not liked, 2 liked, 3 Spotify names no song), once we've said
+--                 CAPS 1 (app 0.3.1+).
 --   cv/ti/ar<a>   art a: cover picture, title strip, artist strip.
+--                 The view carries the app's start too, + 1024 x (1-3, new at each start; 0 before
+--                 0.3.1, or before CAPS): how an update is seen to have finished.
 --   v<n>_<f>      view n, a page of the browser, fields 0-4: kind, page, pages, rows, checksum;
 --                 pg<n> is its picture.
 --   app_0, app_1  the app's version and the newest one out (0: none known), read once after
@@ -163,6 +167,17 @@ function JB:ApplyRecord(v)
   s.available = math.floor(flags / 8) % 2 == 1
   s.volume = math.floor(flags / 16) % 128
   s.account = math.floor(flags / 2048) % 2 == 1   -- Spotify account connected (browser works)
+  local art, like = v[1] % 1024, math.floor(v[1] / 1024)
+  local view = v[6] % 1024
+  s.appStart = math.floor(v[6] / 1024)
+  if s.appStart > 0 then
+    s.appStartLast = s.appStart
+    if s.appUpdating then s.updateArmed = true end   -- (a 0 from now on is this attempt's failure)
+  end
+  if s.appUpdating then safely("app update", self.CheckAppUpdate, self) end   -- (news: say it now)
+  if art ~= s.art then s.likeHeld = nil end
+  if s.likeHeld and (GetTime() > s.likeHeld or like == s.like) then s.likeHeld = nil end
+  if not s.likeHeld then s.like = like end   -- (a click's heart stays until the app agrees)
   s.duration = v[2]
   local age = (time() - v[4]) % 4096   -- seconds since the companion took the position
   if age > 600 then age = 0 end
@@ -171,6 +186,7 @@ function JB:ApplyRecord(v)
   s.anchor = GetTime()
   if not self.appInfoAsked then   -- first word from the app: which version is it?
     self.appInfoAsked = true
+    self:Send("CAPS", "1")   -- this addon reads the heart from the art number (older apps ignore it)
     C_Timer.After(2, function() safely("app version", self.ReadAppInfo, self, 1) end)
     -- and which music app to follow, if that was ever changed (the app keeps it otherwise)
     if self.db.musicAppChanged or not self:IsSpotify() then self:SendMusicApp(true) end
@@ -184,20 +200,20 @@ function JB:ApplyRecord(v)
   if self.db.autoShow and s.playing and s.available then   -- hidden at login: music brings it up
     self.db.shown, self.db.autoShow = true, false
   end
-  if v[1] ~= s.art then
-    s.art = v[1]
+  if art ~= s.art then
+    s.art = art
     if s.art > 0 then
       self.nextArt = math.max(self.nextArt, s.art + 1)
       self:LoadArt(s.art)
     end
   end
-  if v[6] > wantView then   -- new browser pages: read them all (scrolling can bring several)
+  if view > wantView then   -- new browser pages: read them all (scrolling can bring several)
     if wantView == 0 and appliedView == 0 then
-      appliedView = v[6] - 1        -- first news since loading: just the newest
-    elseif v[6] - appliedView > 12 then
-      appliedView = v[6] - 12       -- far behind: the last few
+      appliedView = view - 1        -- first news since loading: just the newest
+    elseif view - appliedView > 12 then
+      appliedView = view - 12       -- far behind: the last few
     end
-    wantView = v[6]
+    wantView = view
     self.nextView = math.max(self.nextView, wantView + 1)
     for n = appliedView + 1, wantView do
       if not viewJobs[n] then self:ReadView(n) end
@@ -228,7 +244,7 @@ function JB:ReadRecord(r)
       return
     end
     applied = r
-    self:Log("record %d applied (art %d, %s)", r, v[1], v[5] % 2 == 1 and "playing" or "paused")
+    self:Log("record %d applied (art %d, heart %d, %s)", r, v[1] % 1024, math.floor(v[1] / 1024), v[5] % 2 == 1 and "playing" or "paused")
     self:ApplyRecord(v)
   end, 4)
 end
@@ -240,6 +256,11 @@ end
 -- A version as the app sends it: major x 1024 + minor x 32 + patch (updates.py).
 local function versionText(c)
   return ("%d.%d.%d"):format(math.floor(c / 1024), math.floor(c / 32) % 32, c % 32)
+end
+
+local function versionCode(text)
+  local a, b, c = tostring(text):match("^(%d+)%.(%d+)%.(%d+)$")
+  return a and (a * 1024 + b * 32 + c) or nil
 end
 
 -- Reads app_0 and app_1. They never load from an app older than 0.1.1, which doesn't make them:
@@ -261,6 +282,9 @@ function JB:ReadAppInfo(try)
     if mine <= 0 then return end   -- not filled in yet
     s.appVersion, s.appCode = versionText(mine), mine
     s.appNewest = newest > mine and versionText(newest) or nil
+    if not s.appNewest and mine < self.APP_WANTED then   -- (it hasn't looked at GitHub since: it will when asked)
+      s.appNewest = versionText(self.APP_WANTED)
+    end
     self:Log("app %s%s", s.appVersion, s.appNewest and (", " .. s.appNewest .. " is out") or "")
     self:AppNews()
   end, 4)
@@ -274,6 +298,7 @@ function JB:AppNews()
     if s.appNewest then
       self:Print(("app update: %s is out. Type /cassette update to install it, or use Update app in the "
         .. "options."):format(s.appNewest))
+      if self.OfferAppUpdate then safely("app update offer", self.OfferAppUpdate, self) end
     else
       self:Print("app on your PC is out of date. Get the new one from " .. self.COMPANION_URL
         .. " (if you've just installed it, type /reload).")
@@ -282,21 +307,32 @@ function JB:AppNews()
   if self.RefreshOptionsStatus then self:RefreshOptionsStatus() end
 end
 
--- After Update app: the new app restarts in a few seconds and says hello (a record). The old one
--- may answer the command first (within ~2 s), so only a record from later counts. No word for
--- 90 s: the update didn't happen (the app says why by the clock), so offer it again.
-JB.APP_RESTART, JB.APP_UPDATE_WAIT = 4, 90
+-- After Update app: the new app restarts in a few seconds, and its records carry a new start
+-- number; if the update fails, the old app's records carry 0 for a while instead (from 0.3.1).
+-- Either is said as soon as it's read. An app from before 0.3.1 numbers nothing, so the new one
+-- only starts numbering once told CAPS 1: said again every few seconds meanwhile (the old app
+-- ignores it). Nothing for 90 s (an app before 0.3.1 failed, or the app quit): offer it again.
+JB.APP_UPDATE_WAIT, JB.APP_CAPS_AGAIN = 90, 6
 function JB:CheckAppUpdate()
   local s = self.state
   if not s.appUpdating then return end
   local version = s.appUpdating
-  if s.anchor and s.anchor > s.appUpdateAt + self.APP_RESTART then
+  local start = s.appStart or 0
+  if start > 0 and start ~= s.appStartBefore then
     s.appVersion, s.appUpdating = version, nil
+    s.appCode = versionCode(version) or s.appCode   -- (app_0 is only read again after a /reload)
     self:Print(("app: updated to %s."):format(version))
+  elseif start == 0 and s.appStartBefore > 0 and s.updateArmed then
+    s.appNewest, s.appUpdating = version, nil
+    self:Print("app: the update didn't work. The Cassette icon by the clock says why.")
   elseif GetTime() - s.appUpdateAt > self.APP_UPDATE_WAIT then
     s.appNewest, s.appUpdating = version, nil
     self:Print("app: the update didn't finish. The Cassette icon by the clock says more.")
   else
+    if GetTime() - (s.capsSentAt or 0) >= self.APP_CAPS_AGAIN then
+      s.capsSentAt = GetTime()
+      self:Send("CAPS", "1")
+    end
     C_Timer.After(3, function() safely("app update", self.CheckAppUpdate, self) end)
     return
   end
@@ -309,6 +345,8 @@ function JB:UpdateApp()
   local s = self.state
   if s.appNewest and s.connected then
     s.appUpdating, s.appNewest, s.appUpdateAt = s.appNewest, nil, GetTime()
+    s.appStartBefore, s.capsSentAt = s.appStartLast or 0, GetTime()
+    s.updateArmed = (s.appStart or 0) > 0   -- (a 0 left from a failure before this press doesn't count)
     self:Command("UPDATE")
     self:Print(("app: updating to %s. It restarts by itself in a few seconds."):format(s.appUpdating))
     C_Timer.After(8, function() safely("app update", self.CheckAppUpdate, self) end)

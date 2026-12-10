@@ -21,6 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import browse    # noqa: E402
+import likes     # noqa: E402
 import live      # noqa: E402
 import render    # noqa: E402
 import connect_window     # noqa: E402
@@ -31,7 +32,7 @@ import updates   # noqa: E402
 import web       # noqa: E402
 import wowfind   # noqa: E402
 
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA", HERE), "Cassette")
 OLD_NAME = "Jukebox"  # the working name before release: its data and autostart are carried over
 CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
@@ -271,6 +272,7 @@ class Companion:
         # app restart or update mid-game), and redrawn once the game's fonts are read
         self.last_look = cfg.get("look")
         self.browser = browse.Browser(self.web, self.live, self.spotify.open_spotify, cfg["ui_font"], log)
+        self.likes = likes.Likes(self.web, self.live, log, lambda: self.spotify.app == "spotify")
         self.icon = None
         self.update = None        # a newer release (updates.Release), once one is found
         self.update_told = None   # the version the tray last announced
@@ -305,10 +307,15 @@ class Companion:
         except Exception:
             pass
         self.live.publish()
+        self.likes.recheck()
 
     def on_spotify(self, player, reason):
         if reason in ("song", "opened", "closed"):
             log(f"{reason}: {player.title} - {player.artist}" if player.available else reason)
+        if reason in ("song", "closed") or (reason == "opened" and not self.likes.title):
+            self.likes.song_changed(player.title if player.available else "")   # (before the record goes out)
+        elif reason == "play":
+            self.likes.resumed()
         self.live.update(player)
         if reason == "song":
             self.browser.song_changed()
@@ -383,6 +390,7 @@ class Companion:
             save_config(self.cfg)
             log(f"music app: {players.NAMES[key]}")
         self.spotify.set_app(key)
+        self.likes.recheck()
 
     def take_shot(self, args):
         """SHOT <name> <x> <y> <w> <h>: the addon's showcase (/cassette showcase) asks for a picture of
@@ -447,6 +455,13 @@ class Companion:
         if cmd == "LOOK":
             self.on_look(args)
             return
+        if cmd == "CAPS":   # what the addon understands (1: the heart), once a game session
+            if args and args[0].isdigit():
+                if self.live.session and self.live.session.caps != int(args[0]):   # (said again while it updates us)
+                    log(f"the game understands: {'the heart' if args[0] == '1' else args[0]}")
+                self.live.set_caps(int(args[0]))
+                self.likes.recheck()
+            return
         if cmd in ("BR", "PG", "OP", "PL", "PS", "BK", "FD"):
             log(f"browser {cmd} {' '.join(args)}".rstrip())
             nums = [int(a) for a in args if a.isdigit()]
@@ -498,9 +513,15 @@ class Companion:
             self.open_setup()
             return
         elif cmd == "UPDATE":
+            self.live.update_started()
             self.install_update("game")
         elif cmd == "MUSIC":   # the music app chosen in the game's options (and at connecting)
             self.set_music_app(args[0] if args else "")
+        elif cmd == "LK":      # the heart: LK 1 like, LK 0 unlike, LK swap
+            # (an addon that sends LK knows the heart: this app may have been updated after its CAPS)
+            if self.live.session and not self.live.session.caps:
+                self.live.set_caps(1)
+            self.likes.want({"1": True, "0": False}.get(args[0]) if args else None)
         # answered even when nothing changes; a check-in (H) too: the addon may be asking if we're there
         timer = threading.Timer(1.2, self.live.ack, (time.time(),))
         timer.daemon = True
@@ -616,6 +637,7 @@ class Companion:
             return
         if not getattr(sys, "frozen", False):  # running from source: there's nothing to replace
             log("update: not the installed app, so opening the releases page instead")
+            self.live.update_failed()
             import webbrowser
             webbrowser.open(updates.PAGE)
             return
@@ -626,6 +648,7 @@ class Companion:
         try:
             rel = self.update or self.check_updates(manual=True)
             if not rel:
+                self.live.update_failed()   # (none to install: check_updates said why by the clock)
                 return
             log(f"update to {updates.text(rel.version)} (from the {source}): downloading")
             self.status = f"downloading {updates.text(rel.version)}"
@@ -640,6 +663,7 @@ class Companion:
             self.quit()  # out of the installer's way; it starts the new app
         except Exception as e:
             log(f"update failed: {e}")
+            self.live.update_failed()
             self.notify(f"Cassette couldn't update itself ({e}). The new version is at {updates.PAGE}")
         finally:
             self.updating = False

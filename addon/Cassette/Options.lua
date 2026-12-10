@@ -2,7 +2,7 @@
 --
 --   Look     theme (Classic, Modern, EllesmereUI), accent colour; the font follows
 --            EllesmereUI's, or the game's
---   Player   style, size, background, lock, show
+--   Player   style, size, background, like button, equalizer, lock, show
 --   Spoken   dip the music while Spoken reads: on/off, how low, how soon back, for which parts
 --   Spotify  companion and account status, set up on PC, first-time setup
 
@@ -94,6 +94,10 @@ function JB:CreateOptions()
   L.add(UI.Slider(f, "Background", 0, 1, 0.05, function(v) return ("%d%%"):format(v * 100 + 0.5) end,
     function() return db.bgAlpha end,
     function(v) db.bgAlpha = v; JB:ApplyLook() end))
+  L.add(UI.Check(f, "Like button (Spotify)", function() return db.showLike ~= false end,
+    function(v) db.showLike = v; JB:RefreshWidget() end), 18, 4)
+  L.add(UI.Check(f, "Equalizer instead of album art", function() return db.coverEq == true end,
+    function(v) db.coverEq = v; JB:RefreshWidget() end), 18, 4)
   L.add(UI.Check(f, "Lock in place", function() return db.locked end, function(v) db.locked = v end), 18, 4)
   L.add(UI.Check(f, "Show the player", function() return db.shown end,
     function(v) JB:SetShown(v) end), 18, 4)

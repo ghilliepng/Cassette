@@ -9,7 +9,7 @@
 local ADDON, JB = ...
 _G.Cassette = JB
 
-JB.version = "0.3.0"
+JB.version = "0.3.1"
 JB.MEDIA = "Interface\\AddOns\\Cassette\\Media\\"
 JB.startTime = GetTime()
 
@@ -25,6 +25,7 @@ JB.state = {
   shuffle = false,
   muted = false,
   volume = 100,
+  like = 0,               -- the heart: 0 don't know (or can't), 1 not liked, 2 liked (app 0.3.1+)
   exhausted = false,      -- the file pools for this session are used up: needs a /reload
 }
 
@@ -43,11 +44,14 @@ local DEFAULTS = {
   duckHold = 2,       -- seconds of quiet before the music comes back up
   setupDone = false,  -- the first-setup window has been finished once
   musicApp = "spotify", -- the app the player follows: a JB.MUSIC_APPS key
+  showLike = true,    -- the heart on the player (Spotify); /tape like works either way
+  coverEq = false,    -- an equalizer in place of the album art
   hideIdle = false,   -- at a fresh login, keep the player hidden until music plays
   autoShow = false,   -- (this game session: hidden by hideIdle, so music playing brings it up)
   minimapIcon = true, -- the minimap icon (left-click: the player; right-click: the options)
   minimapAngle = 200, -- where it sits round the minimap, in degrees (when Cassette draws it)
   newsSeen = nil,     -- the last "What's new" window shown (Setup.lua)
+  appOffered = nil,   -- the last new app version the update window offered (Setup.lua)
 }
 JB.DEFAULTS = DEFAULTS
 
@@ -91,6 +95,49 @@ end
 -- other programs.
 function JB:CanShuffle()
   return self:MusicApp() ~= "youtube"
+end
+
+-- Liking songs (the heart, /tape like): Spotify with its account connected in the app, from
+-- app 0.3.1 (updates.py's code: major x 1024 + minor x 32 + patch).
+JB.LIKES = 3 * 32 + 1
+
+-- The app this addon needs for everything it does: an older one is offered the update even if it
+-- hasn't seen the new release on GitHub yet (it looks twice a day). Raise it with the release
+-- that needs it; that release goes to GitHub before CurseForge, so the update is there to fetch.
+JB.APP_WANTED = JB.LIKES
+
+-- Why the song playing can't be liked from here, or nil if it can.
+function JB:LikeBlocked()
+  local s = self.state
+  if not self:IsSpotify() then return "Liking songs is for Spotify only." end
+  if s.appOld or (s.appCode ~= nil and s.appCode < self.LIKES) then
+    return "Update the Cassette app to like songs from here."
+  end
+  if not s.account then
+    return "Connect Spotify in the Cassette app to like songs (click its icon by the clock)."
+  end
+  if not s.available or s.art == 0 then return "Nothing is playing." end
+  if s.like == 3 then   -- (the app: Spotify's web side names no song, as it often doesn't while paused)
+    return "Spotify isn't saying which song this is while it's paused: press play, then like it."
+  end
+  return nil
+end
+
+-- Like (true), unlike (false) or swap (nil) the song playing. The heart shows it straight away;
+-- the app confirms. Returns the reason it can't, if it can't.
+function JB:Like(want)
+  local why = self:LikeBlocked()
+  if why then return why end
+  local s = self.state
+  if want == nil and s.like ~= 0 then want = s.like ~= 2 end
+  if want ~= nil then
+    s.like, s.likeHeld = want and 2 or 1, GetTime() + 5   -- (a record already on its way can't undo it)
+  end
+  local arg   -- LK 1 like, LK 0 unlike, LK alone: not known here yet, the app swaps it
+  if want ~= nil then arg = want and "1" or "0" end
+  self:Command("LK", arg)
+  self:RefreshWidget()
+  return nil
 end
 
 -- false when the app on the PC is too old to follow anything but Spotify
@@ -284,6 +331,9 @@ SlashCmdList.CASSETTE = function(input)
       if JB.setup and JB.setup:IsShown() then JB:RefreshSetup() end
       JB:ShowSetup()
     else JB:Print("restart WoW once to finish installing the setup window.") end
+  elseif cmd == "like" or cmd == "unlike" then   -- Spotify's Liked Songs
+    local why = JB:Like(cmd == "like")
+    JB:Print(why or (cmd == "like" and "saving the song to your Liked Songs." or "taking the song out of your Liked Songs."))
   elseif cmd == "update" then     -- a new version of the app on the PC (Live.lua)
     JB:UpdateApp()
   elseif cmd == "showcase" then   -- screenshots for the download pages (see Options.lua)
@@ -354,6 +404,7 @@ SlashCmdList.CASSETTE = function(input)
     end
   else
     JB:Print("/tape options  |  /tape setup  (/tape setup new: as a new player sees it)  |  /tape  show or hide  |  /tape reset  |  /tape status")
+    JB:Print("/tape like  |  /tape unlike  save the song playing to your Spotify Liked Songs, or take it out")
     JB:Print("/tape duck  dip on or off  |  /tape duck 30  how low the music goes (% of your volume)")
     JB:Print("/tape duck chatter on  which of Spoken's parts dip it (quests, gossip, readables, places, bosses, chatter)")
   end

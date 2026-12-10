@@ -26,6 +26,8 @@
 --
 --  )) is the speaker (click to mute). In the bar, hovering it and the number brings out a
 --  slider beside the player; the wheel changes the volume anywhere. ~ is the browser (a note).
+--  The stacked, card and compact layouts have a heart at the end of the title's line (Spotify's
+--  Liked Songs); the others leave it to /tape like.
 
 local _, JB = ...
 
@@ -137,11 +139,19 @@ local function timeBeside(f, artistY)
   put(f.time, "RIGHT", f, "TOPRIGHT", -8, artistY - 7)
 end
 
+-- the heart, at the right end of the title's line (`y`: the line's top). The title gives up
+-- LIKE_W units for it while it shows (RefreshWidget).
+local LIKE_W = 18
+local function heartAt(f, y)
+  put(f.like, "RIGHT", f, "TOPRIGHT", -7, y - TITLE_H / 2)
+end
+
 -- the small cover with the song and artist beside it (and the time), `y` units down from the top
 local function songBlock(f, y, w)
   put(f.cover, "TOPLEFT", f, "TOPLEFT", 6, y)
   put(f.title, "TOPLEFT", f, "TOPLEFT", 46, y - 2)
   f.title:SetSize(w - 54, TITLE_H)
+  heartAt(f, y - 0.5)   -- (1.5 above the title's middle: the time below is close)
   put(f.artist, "TOPLEFT", f, "TOPLEFT", 46, y - 19)
   f.artist:SetSize(w - 54 - TIME_W, ARTIST_H)
   timeBeside(f, y - 19)
@@ -173,7 +183,7 @@ local LAYOUTS = {
       bar(f, 6, 6, -44, true)   -- (right under the song: the time is just above its end)
       controlsRow(f, -61)
       volumeRow(f, -81)
-      return { artist = true, volume = true, time = true, status = 166, slider = true }
+      return { artist = true, volume = true, time = true, status = 166, slider = true, like = LIKE_W }
     end,
   },
   stackedAbove = {
@@ -183,7 +193,7 @@ local LAYOUTS = {
       volumeRow(f, -32)
       songBlock(f, -45, 220)
       bar(f, 6, 6, 4)
-      return { artist = true, volume = true, time = true, status = 166, slider = true }
+      return { artist = true, volume = true, time = true, status = 166, slider = true, like = LIKE_W }
     end,
   },
   slim = {
@@ -208,13 +218,14 @@ local LAYOUTS = {
       put(f.cover, "TOPLEFT", f, "TOPLEFT", 6, -6)
       put(f.title, "TOPLEFT", f, "TOPLEFT", 8, -201)
       f.title:SetSize(184, TITLE_H)
+      heartAt(f, -201)
       put(f.artist, "TOPLEFT", f, "TOPLEFT", 8, -218)
       f.artist:SetSize(184 - TIME_W, ARTIST_H)
       timeBeside(f, -218)
       bar(f, 6, 6, -239, true)
       controlsRow(f, -256)
       volumeRow(f, -276)
-      return { artist = true, volume = true, time = true, status = 184, slider = true }
+      return { artist = true, volume = true, time = true, status = 184, slider = true, like = LIKE_W }
     end,
   },
   -- Small cover, song and artist, the progress along the bottom edge. Under the mouse it opens
@@ -228,7 +239,7 @@ local LAYOUTS = {
       controlsRow(f, -61)
       volumeRow(f, -81)
       f.peekRows = { { need = 71, f.list, f.controls }, { need = 88, f.volume, f.volInline } }   -- (a row fades in over the 10 units before its need: never below the closed h)
-      return { artist = true, volume = true, time = true, status = 166, slider = true, peek = true }
+      return { artist = true, volume = true, time = true, status = 166, slider = true, peek = true, like = LIKE_W }
     end,
   },
 }
@@ -260,6 +271,7 @@ function JB:ApplyLook()
   local L, T = layout(), self:Theme()
   f:SetSize(L.w, L.h)
   f.cover:SetSize(L.cover, L.cover)
+  self:LayoutEq(L.cover)
   -- (rows the compact layout faded out come back in the others)
   for _, el in ipairs({ f.list, f.controls, f.time, f.volume, f.volInline }) do el:SetAlpha(1) el:Show() end
   put(f.shuffle, "LEFT", f.controls, "LEFT", 0, 0)   -- (back at the start of the group: controlsRow moves it)
@@ -270,6 +282,7 @@ function JB:ApplyLook()
   f.volText:Show()
   local shows = L.place(f)
   f.layoutShows = shows
+  f.titleW = f.title:GetWidth()   -- (less the heart's room while it shows: RefreshWidget)
   f.volume:SetShown(shows.volume)
   f.volText:SetShown(shows.volNumber ~= false)
   f.time:SetShown(shows.time)
@@ -542,6 +555,11 @@ function JB:CreateWidget()
 
   f.cover = f:CreateTexture(nil, "ARTWORK")
   f.cover:SetColorTexture(0.15, 0.15, 0.17, 1)
+  -- the equalizer, in the cover's place when the options say so (LayoutEq, AnimateEq)
+  f.eq = CreateFrame("Frame", nil, f)
+  f.eq:SetAllPoints(f.cover)
+  f.eq.bars = {}
+  f.eq:Hide()
   f.title = textLine(f)
   f.artist = textLine(f)
 
@@ -642,6 +660,20 @@ function JB:CreateWidget()
     return self:IsSpotify() and "Your music: playlists, liked songs, search"
       or "Playlists, liked songs and search: Spotify only, for now"
   end)
+
+  -- the heart: the song playing in your Spotify Liked Songs, or not. Filled in the accent colour
+  -- when it is; faint while the app checks a new song, or when it can't be used (the tooltip says why).
+  f.like = iconButton(f, "heart", 14, function()
+    local why = self:Like()
+    if why then self:Print(why) end
+  end, function()
+    return self:LikeBlocked() or (self.state.like == 2 and "Remove from your Liked Songs" or "Save to your Liked Songs")
+  end, function(hover)
+    if self.state.like ~= 2 or self:LikeBlocked() then return nil end
+    if hover then return self:AccentLight() end
+    return self:Accent()
+  end)
+  f.like:Hide()
 
   f.time = f:CreateFontString(nil, "OVERLAY")
   self:SetFont(f.time, 10.5)
@@ -751,6 +783,13 @@ function JB:CreateWidget()
         self:Print("the player's hover hit an error (please report it): " .. tostring(err))
       end
     end
+    if f.eq:IsShown() and not f.eqFailed then
+      local ok, err = pcall(self.AnimateEq, self, elapsed)
+      if not ok then
+        f.eqFailed = true
+        self:Print("the equalizer hit an error (please report it): " .. tostring(err))
+      end
+    end
     acc = acc + elapsed
     if acc < 0.1 then return end
     acc = 0
@@ -788,6 +827,65 @@ function JB:ShowArt(a, paths, sizes)
   end
   f.shownArt = a
   self:RefreshWidget()
+end
+
+-- The equalizer: bars in the accent colour that dance while music plays and settle when it
+-- stops. Made up: the game can't hear the music, only whether it's playing.
+function JB:LayoutEq(size)
+  local eq = self.widget.eq
+  local n = size >= 100 and 9 or (size >= 30 and 5 or 4)
+  local pad = math.floor(size * 0.16 + 0.5)
+  local w = (size - 2 * pad) / (n + (n - 1) * 0.5)   -- (gaps half a bar wide)
+  eq.n, eq.pad, eq.inner = n, pad, size - 2 * pad
+  for i = 1, math.max(n, #eq.bars) do
+    local b = eq.bars[i]
+    if not b and i <= n then
+      b = eq:CreateTexture(nil, "ARTWORK")
+      b.level, b.target, b.timer = 0.1, 0.1, 0
+      eq.bars[i] = b
+    end
+    if b then
+      b:SetShown(i <= n)
+      b:ClearAllPoints()
+      b:SetPoint("BOTTOMLEFT", eq, "BOTTOMLEFT", pad + (i - 1) * w * 1.5, pad)
+      b:SetWidth(w)
+      b:SetHeight(math.max(1, b.level * eq.inner))
+      -- (a hump: the middle bars reach higher)
+      b.reach = 0.7 + 0.3 * math.sin(math.pi * (i - 0.5) / n)
+    end
+  end
+  self:PaintEq()
+end
+
+function JB:PaintEq()
+  local eq, r, g, b = self.widget.eq, self:Accent()
+  local still = self.widget.statusShown and true or false   -- (nothing to show: grey, like the cover would be)
+  eq.grey = still
+  for i = 1, eq.n or 0 do
+    if still then eq.bars[i]:SetColorTexture(0.45, 0.45, 0.47, 1) else eq.bars[i]:SetColorTexture(r, g, b, 1) end
+  end
+end
+
+function JB:AnimateEq(elapsed)
+  local eq, s = self.widget.eq, self.state
+  local dancing = s.playing and not self.widget.statusShown
+  local still = self.widget.statusShown and true or false
+  if eq.grey ~= still then eq.grey = still; self:PaintEq() end
+  for i = 1, eq.n or 0 do
+    local b = eq.bars[i]
+    if dancing then
+      b.timer = b.timer - elapsed
+      if b.timer <= 0 then
+        b.target = (0.2 + 0.8 * math.random() ^ 0.7) * b.reach
+        b.timer = 0.09 + math.random() * 0.16
+      end
+    else
+      b.target = 0.08
+    end
+    local speed = dancing and 16 or 5
+    b.level = b.level + (b.target - b.level) * math.min(1, elapsed * speed)
+    b:SetHeight(math.max(1, b.level * eq.inner))
+  end
 end
 
 local function statusText(s)
@@ -860,6 +958,17 @@ function JB:RefreshWidget()
   if line1 and not f.shownArt then f.cover:SetColorTexture(0.15, 0.15, 0.17, 1) end
   f.cover:SetDesaturated(line1 ~= nil)
   f.play.icon:SetTexture(M .. (s.playing and "pause" or "play"))
+  local eq = self.db.coverEq == true
+  f.cover:SetShown(not eq)
+  f.eq:SetShown(eq)
+  local heart = shows.like and self.db.showLike ~= false and self:IsSpotify() and not line1
+  f.like:SetShown(heart and true or false)
+  if f.titleW then f.title:SetWidth(f.titleW - (heart and shows.like or 0)) end
+  if heart then
+    f.like.icon:SetTexture(M .. (s.like == 2 and "liked" or "heart"))
+    f.like:SetAlpha((s.like == 0 or self:LikeBlocked()) and 0.4 or 1)
+    f.like:Paint()
+  end
   f.shuffle:Paint()
   f.shuffle:SetAlpha(self:CanShuffle() and 1 or 0.35)   -- YouTube Music: can't be shuffled from here
   f.volText:SetText(s.volume .. "%")
