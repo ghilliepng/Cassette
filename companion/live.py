@@ -33,6 +33,9 @@ and mail number in its last message. So the next mail it reads is never below
 and rarely much above it (fast reading only happens just after a click, which sends a message,
 and near the end of a song). The companion keeps a band of mails filled around that point, and
 the addon needs no "still here" messages at all.
+
+There's one Live for each WoW game (games.py). While its game isn't open (set_open), nothing is
+written: the pools are used up only by news someone can see.
 """
 import json
 import os
@@ -60,6 +63,7 @@ class Session:
 
 class Live:
     def __init__(self, addon_dir, ui_font, log, state_path=None, clock=time.time):
+        self.addon_dir = addon_dir
         self.dir = os.path.join(addon_dir, "live")
         self.ui_font, self.log, self.clock = ui_font, log, clock
         self.state_path = state_path  # where the game session is remembered across restarts
@@ -85,6 +89,24 @@ class Live:
         self.like = 0                          # the heart (likes.py), sent to addons that know it
         self.boot = 1                          # this start of the app, 1-3 (restore_session moves it on)
         self.failed_until = 0.0                # an update failed: start 0 in records until then
+        self.open = True                       # its game is open (set_open): written to only then
+        self.missed = False                    # there was news while it wasn't
+
+    def set_open(self, is_open):
+        """The game opened or closed. News it missed (its window was away for a moment, say) goes
+        out with its first message, or the next top_up."""
+        with self.lock:
+            if is_open == self.open:
+                return
+            self.open = is_open
+            if is_open and self.cleaner is not None:
+                self._start_cleaner()   # (it stopped when the game closed)
+
+    def files_replaced(self):
+        """The placeholder files were made again: what had been written is gone."""
+        with self.lock:
+            self.mail_value, self.art_key = {}, None
+            self.missed = True
 
     def set_look(self, cover_units, font, look="ellesmere", accent=None):
         """The player's layout changed its cover size, or the font or theme changed: redraw the art."""
@@ -102,6 +124,13 @@ class Live:
     def path(self, name):
         return os.path.join(self.dir, name + ".tga")
 
+    def _write(self, name, data):
+        try:
+            tga.write(self.path(name), data)
+        except FileNotFoundError:   # the addon was deleted, or is being replaced: seen to in a moment
+            if os.path.isdir(self.dir):   # (cassette.check_files)
+                raise
+
     def ensure_pools(self, progress=None):
         """Create any missing placeholder files. Slow the first time (about 30,000 tiny files),
         quick afterwards. These must exist before WoW starts, or the player has to /reload."""
@@ -116,8 +145,11 @@ class Live:
         missing = [n for n in names if n + ".tga" not in have]
         placeholder = tga.number(0)
         for i, name in enumerate(missing):
-            with open(self.path(name), "wb") as f:
-                f.write(placeholder)
+            try:
+                with open(self.path(name), "xb") as f:
+                    f.write(placeholder)
+            except FileExistsError:   # (made meanwhile, with something in it: leave that)
+                pass
             if progress and i % 2000 == 0:
                 progress(i, len(missing))
         return len(missing)
@@ -126,8 +158,8 @@ class Live:
         """The app's version and the newest release's, as updates.code numbers (newest 0: none).
         WoW keeps its first read of them until a /reload."""
         with self.lock:
-            tga.write(self.path("app_0"), tga.number(version))
-            tga.write(self.path("app_1"), tga.number(newest))
+            self._write("app_0", tga.number(version))
+            self._write("app_1", tga.number(newest))
 
     # -- remembering the game session across a companion restart --
     def save_session(self):
@@ -197,7 +229,7 @@ class Live:
                 self.next_record = max(self.next_record, record)
                 self.next_art = max(self.next_art, art)
                 self.next_view = max(self.next_view, view)
-            if new or self.art_key is None:
+            if new or self.art_key is None or self.missed:
                 self._publish()
             else:
                 self._fill_window()
@@ -213,6 +245,9 @@ class Live:
             self.player = player
             if self.debounce:
                 self.debounce.cancel()
+            if not self.open:
+                self.missed = True
+                return
             self.debounce = threading.Timer(0.15, self.publish)
             self.debounce.daemon = True
             self.debounce.start()
@@ -265,16 +300,16 @@ class Live:
         """A new page for the in-game browser. Returns its view number (0 if it couldn't)."""
         with self.lock:
             s = self.session
-            if s is None or self.next_view >= VIEWS:
+            if s is None or not self.open or self.next_view >= VIEWS:
                 return 0
             n = self.next_view
             self.next_view += 1
             if image is not None:
-                tga.write(self.path(f"pg{n}"), tga.from_image(image))
+                self._write(f"pg{n}", tga.from_image(image))
             fields = [kind, page, min(4095, pages), rows]
             fields.append((sum(fields) + s.nonce) % 4096)
             for f, v in enumerate(fields):
-                tga.write(self.path(f"v{n}_{f}"), tga.number(v))
+                self._write(f"v{n}_{f}", tga.number(v))
             self.view = n
             self._publish()
             return n
@@ -284,6 +319,10 @@ class Live:
         s = self.session
         if s is None:
             return
+        if not self.open:
+            self.missed = True
+            return
+        self.missed = False
         p = self.player or Player()
         if self.next_record >= RECORDS or self.next_art >= ART:
             self.log("pools used up for this session; the addon will ask for a /reload")
@@ -312,18 +351,18 @@ class Live:
         fields = [art, min(4095, round(p.duration)), min(4095, int(position)), when % 4096, flags, view]
         fields.append((sum(fields) + s.nonce) % 4096)
         for f, v in enumerate(fields):
-            tga.write(self.path(f"r{n}_{f}"), tga.number(v))
+            self._write(f"r{n}_{f}", tga.number(v))
         self.record = n
         self.last_publish = now
         self._fill_window(rewrite=True)
         self.save_session()
 
     def _write_art(self, a, p, ppu):
-        tga.write(self.path(f"cv{a}"), tga.from_image(render.cover(p.cover, ppu, self.cover_units)))
+        self._write(f"cv{a}", tga.from_image(render.cover(p.cover, ppu, self.cover_units)))
         T = render.theme(self.look)
-        tga.write(self.path(f"ti{a}"), tga.from_image(render.text_strip(
+        self._write(f"ti{a}", tga.from_image(render.text_strip(
             p.title, render.TITLE_UNITS, render.TITLE_FONT_UNITS, T["title"], ppu, self.ui_font, T["shadow"])))
-        tga.write(self.path(f"ar{a}"), tga.from_image(render.text_strip(
+        self._write(f"ar{a}", tga.from_image(render.text_strip(
             p.artist, render.ARTIST_UNITS, render.ARTIST_FONT_UNITS, T["artist"], ppu, self.ui_font, T["shadow"])))
 
     def window(self):
@@ -337,20 +376,23 @@ class Live:
     def _fill_window(self, rewrite=False):
         """Point the mails the addon will read next at the newest record."""
         s = self.session
-        if s is None or not self.record:
+        if s is None or not self.open or not self.record:
             return
         low, high = self.window()
         self.window_end = max(self.window_end, high)
         number = tga.number(self.record)
         for k in range(low, high):
             if rewrite or self.mail_value.get(k) != self.record:
-                tga.write(self.path(f"m{k}"), number)
+                self._write(f"m{k}", number)
                 self.mail_value[k] = self.record
 
     def top_up(self):
         """Called every few seconds: the window moves on with the clock."""
         with self.lock:
-            self._fill_window()
+            if self.missed and self.open:
+                self._publish()
+            else:
+                self._fill_window()
 
     def _start_cleaner(self):
         """Mails past the window may hold numbers from an earlier session. Reset them to 0,
@@ -366,10 +408,11 @@ class Live:
                 if getattr(me, "stop", False):
                     return
                 with self.lock:
-                    if self.session is None or self.session.nonce != nonce or k < self.window_end + AHEAD:
+                    if (self.session is None or self.session.nonce != nonce or not self.open
+                            or k < self.window_end + AHEAD):
                         return
                     if self.mail_value.get(k, -1) != 0:
-                        tga.write(self.path(f"m{k}"), zero)
+                        self._write(f"m{k}", zero)
                         self.mail_value[k] = 0
                 time.sleep(0)  # let publishing in between
 

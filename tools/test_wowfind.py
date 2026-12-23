@@ -1,5 +1,5 @@
-"""Finding WoW Forever wherever it's installed (companion/wowfind.py), and the app's handling of
-not finding it at start-up (cassette.py: game_ready, wait_for_game, use_game).
+"""Finding the WoW games wherever they're installed (companion/wowfind.py). What the app does with
+them is in test_games.py.
 
 Run with the companion's Python:  companion\\.venv\\Scripts\\python.exe tools\\test_wowfind.py
 Works in a temporary folder of stand-in installs: nothing on this PC is read or changed.
@@ -7,9 +7,6 @@ Works in a temporary folder of stand-in installs: nothing on this PC is read or 
 import os
 import sys
 import tempfile
-import threading
-import time
-from types import SimpleNamespace as NS
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "companion"))
 import wowfind  # noqa: E402
@@ -23,14 +20,32 @@ def check(label, cond):
         failures.append(label)
 
 
-def make_wow(base, flavors=("_retail_", "_forever_")):
-    """A stand-in World of Warcraft folder."""
+PRODUCTS = {"_retail_": "wow", "_forever_": "wowf", "_classic_": "wow_classic", "_classic_era_": "wow_classic_era",
+            "_anniversary_": "wow_anniversary", "_ptr_": "wowt"}
+
+
+def make_wow(base, flavors=("_retail_", "_forever_"), listed=None, info=False):
+    """A stand-in World of Warcraft folder. `listed`: the flavors in its .build.info (else it's
+    empty, which counts as unreadable). `info`: with .flavor.info files."""
     os.makedirs(os.path.join(base, "Data"), exist_ok=True)
-    open(os.path.join(base, ".build.info"), "w").close()
+    with open(os.path.join(base, ".build.info"), "w") as f:
+        if listed is not None:
+            f.write("Branch!STRING:0|Active!DEC:1|Product!STRING:0\n"
+                    + "".join(f"eu|1|{PRODUCTS[x]}\n" for x in listed))
     for f in flavors:
         os.makedirs(os.path.join(base, f, "Interface", "AddOns"), exist_ok=True)
-        open(os.path.join(base, f, "Wow.exe"), "w").close()
+        open(os.path.join(base, f, "WowClassic.exe" if "classic" in f else "Wow.exe"), "w").close()
+        if info:
+            with open(os.path.join(base, f, ".flavor.info"), "w") as g:
+                g.write(f"Product Flavor!STRING:0\n{PRODUCTS[f]}\n")
     return base
+
+
+def put_addon(folder):
+    d = os.path.join(folder, "Interface", "AddOns", "Cassette")
+    os.makedirs(d, exist_ok=True)
+    open(os.path.join(d, "Cassette.toc"), "w").close()
+    return d
 
 
 # -- a product.db as Battle.net writes it: installs (1) with a code (2) and settings (3 > 1: folder) --
@@ -67,29 +82,55 @@ with open(db, "wb") as f:
             + field(2, field(1, "something else")))
 
 folders = wowfind.battlenet_folders(db)
-check("Battle.net's list is read, WoW Forever's install first",
-      folders[:1] == [os.path.normpath(games)] and os.path.normpath(retail_only) in folders)
+check("Battle.net's list is read, WoW's installs first",
+      folders[:2] == [os.path.normpath(retail_only), os.path.normpath(games)] and len(folders) == 3)
 check("no Battle.net list: nothing, no error", wowfind.battlenet_folders(os.path.join(tmp, "none.db")) == [])
 with open(os.path.join(tmp, "bad.db"), "wb") as f:
     f.write(b"\x0f\xff\xff not a protobuf")
 check("a damaged list: nothing, no error", wowfind.battlenet_folders(os.path.join(tmp, "bad.db")) == [])
 
-check("the WoW folder -> its _forever_", wowfind.forever_in(games) == forever)
-check("_forever_ itself", wowfind.forever_in(forever) == forever)
-check("a folder inside it (the addon's)",
-      wowfind.forever_in(os.path.join(forever, "Interface", "AddOns", "Cassette")) == forever)
-check("the running retail game's folder -> the same install's _forever_",
-      wowfind.forever_in(os.path.join(games, "_retail_")) == forever)
-check("a WoW install without Forever: ''", wowfind.forever_in(retail_only) == "")
-check("an empty _forever_ folder isn't the game",
-      not wowfind.is_forever(os.makedirs(os.path.join(tmp, "x", "_forever_")) or os.path.join(tmp, "x", "_forever_")))
+retail, only = os.path.join(games, "_retail_"), os.path.join(retail_only, "_retail_")
+check("the WoW folder -> its games, WoW Forever first", wowfind.games_in(games) == [forever, retail])
+check("a game folder, or one inside it -> the same install's games",
+      wowfind.games_in(retail) == [forever, retail]
+      and wowfind.games_in(os.path.join(forever, "Interface", "AddOns", "Cassette")) == [forever, retail])
+os.makedirs(os.path.join(tmp, "x", "_forever_"))
+check("an empty _forever_ folder isn't the game", not wowfind.is_game(os.path.join(tmp, "x", "_forever_")))
+check("names players know", [wowfind.game_name(f) for f in (forever, r"D:\w\_classic_", r"D:\w\_anniversary_", r"D:\w\_ptr_")]
+      == ["WoW Forever", "MoP Classic", "TBC Anniversary", "Retail PTR"])
 
-check("chosen: the folder the WoW folder is in", wowfind.from_chosen(os.path.dirname(games)) == forever)
-check("chosen: somewhere else entirely: ''", wowfind.from_chosen(os.path.join(tmp, "C")) == "")
+# -- every source, every install --
+check("games from every WoW folder found, on different drives, once each",
+      wowfind.find_games((), [lambda: [games, retail_only], lambda: 1 / 0, lambda: [games.upper()]])
+      == [forever, retail, only] or
+      wowfind.find_games((), [lambda: [games, retail_only], lambda: 1 / 0, lambda: [games.upper()]])
+      == [forever, only, retail])
+check("nowhere: none", wowfind.find_games((), [lambda: [os.path.join(tmp, "C", "none")], lambda: []]) == [])
+check("a game Cassette was used in is found even if no source knows its folder",
+      wowfind.find_games([only], [lambda: []]) == [only])
 
-check("the first source that has it wins, past ones without it",
-      wowfind.find_forever([lambda: [retail_only], lambda: 1 / 0, lambda: [games]]) == forever)
-check("nowhere: ''", wowfind.find_forever([lambda: [retail_only], lambda: []]) == "")
+# -- leftovers and test versions --
+wow = make_wow(os.path.join(tmp, "F", "World of Warcraft"), ("_retail_", "_classic_", "_classic_era_", "_ptr_"),
+               listed=("_retail_", "_classic_era_", "_ptr_"), info=True)
+names = lambda path: [wowfind.flavor(g) for g in wowfind.games_in(path)]  # noqa: E731
+check("a leftover _classic_, not on WoW's own list, isn't an installed game (its old program is there)",
+      names(wow) == ["_retail_", "_classic_era_"])
+check("...even if Cassette was in it once, or it's picked by hand",
+      wowfind.find_games([os.path.join(wow, "_classic_")], [lambda: []]) == [os.path.join(wow, f) for f in ("_retail_", "_classic_era_")]
+      and wowfind.from_chosen(os.path.join(wow, "_classic_")) == [])
+put_addon(os.path.join(wow, "_ptr_"))
+check("a PTR only counts once the addon is in it", names(wow) == ["_retail_", "_classic_era_", "_ptr_"])
+gone = os.path.join(tmp, "G", "World of Warcraft")
+os.makedirs(os.path.join(gone, "_retail_", "Interface"))
+check("an uninstalled game's Interface folder alone isn't a game", wowfind.games_in(gone) == [])
+check("...unless it's picked by hand", wowfind.from_chosen(os.path.join(gone, "_retail_")) == [os.path.join(gone, "_retail_")])
+
+# -- picked by hand --
+check("chosen: the WoW folder, or the one it's in -> all its games",
+      wowfind.from_chosen(games) == [forever, retail] and wowfind.from_chosen(os.path.dirname(games)) == [forever, retail])
+check("chosen: one game's folder, or one inside it -> that game",
+      wowfind.from_chosen(retail) == [retail] and wowfind.from_chosen(os.path.join(retail, "Interface", "AddOns")) == [retail])
+check("chosen: somewhere else entirely: none", wowfind.from_chosen(os.path.join(tmp, "x")) == [] and wowfind.from_chosen("") == [])
 
 # the real sources on this PC run without errors (whatever they find)
 for source in (wowfind.running_games, wowfind.registry_folders, wowfind.usual_folders, wowfind.drives):
@@ -97,58 +138,6 @@ for source in (wowfind.running_games, wowfind.registry_folders, wowfind.usual_fo
         check(f"{source.__name__} runs", isinstance(source(), list))
     except Exception as e:
         check(f"{source.__name__} runs ({e})", False)
-
-# -- the app: not found at start-up, then found --
-import cassette  # noqa: E402
-
-saved = []
-cassette.save_config = lambda cfg: saved.append(dict(cfg))
-cassette.log = lambda msg: None  # not the real app's log
-cassette.install_addon = lambda addon_dir: ""  # (the source checkout ships no built addon)
-
-
-def companion():
-    c = cassette.Companion.__new__(cassette.Companion)
-    c.cfg = {"addon_dir": ""}
-    c.linked, c.install_error, c.look_again = False, None, threading.Event()
-    c.live = NS(dir="live")
-    c.notes = []
-    c.notify = c.notes.append
-    c.refresh_menu = lambda: None
-    c.connect_game = lambda: setattr(c, "linked", True)
-    return c
-
-
-where = {"found": ""}
-wowfind.find_forever = lambda sources=None: where["found"]
-
-c = companion()
-check("not found: not ready", not c.game_ready() and c.cfg["addon_dir"] == "")
-t = threading.Thread(target=c.wait_for_game, daemon=True)
-t.start()
-os.makedirs(os.path.join(forever, "Interface", "AddOns", "Cassette"))
-where["found"] = forever
-c.look_again.set()  # (instead of waiting the 10 s)
-t.join(5)
-addon = os.path.join(forever, "Interface", "AddOns", "Cassette")
-check("found later: linked, remembered, the live folder moved there",
-      c.linked and c.cfg["addon_dir"] == addon and saved[-1]["addon_dir"] == addon
-      and c.live.dir == os.path.join(addon, "live"))
-check("...and the player is told", any("found WoW Forever" in n for n in c.notes))
-
-c = companion()
-where["found"] = ""
-t = threading.Thread(target=c.wait_for_game, daemon=True)
-t.start()
-c.use_game(forever)  # chosen from the tray
-c.look_again.set()
-t.join(5)
-check("a folder chosen from the tray links straight away", c.linked and c.cfg["addon_dir"] == addon)
-
-c = companion()
-c.cfg["addon_dir"] = os.path.join(retail_only, "_forever_", "Interface", "AddOns", "Cassette")
-check("the addon's folder isn't there: not ready, said once in the log",
-      not c.game_ready() and not c.game_ready() and c.install_error == "")
 
 print()
 print("all passed" if not failures else f"{len(failures)} failed")
