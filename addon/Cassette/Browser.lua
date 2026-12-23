@@ -527,6 +527,8 @@ function JB:RefreshBrowser()
   local message
   if not s.connected and not s.everConnected then
     message = "The Cassette companion isn't running.\nStart it on your PC, then /reload if WoW was already open."
+    local needed = self:AppNeeded()
+    if needed then message = message .. "\n" .. needed end
   elseif not self:IsSpotify() then
     message = ("Playlists, liked songs and search work with Spotify only, for now.\n"
       .. "The player works with %s."):format(self:MusicName())

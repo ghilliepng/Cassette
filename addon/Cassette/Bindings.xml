@@ -1,0 +1,17 @@
+<Bindings>
+    <!--
+        Cassette's keys, in a Cassette section of WoW's Key Bindings (and in Cassette's own
+        Keybinds window). No default keys. WoW loads this file by itself: it isn't in the TOC.
+        The names and what each does are in Keybinds.lua.
+    -->
+    <Binding name="CASSETTE_PLAYPAUSE" category="BINDING_HEADER_CASSETTE">Cassette:RunBinding("PLAYPAUSE")</Binding>
+    <Binding name="CASSETTE_NEXT" category="BINDING_HEADER_CASSETTE">Cassette:RunBinding("NEXT")</Binding>
+    <Binding name="CASSETTE_PREVIOUS" category="BINDING_HEADER_CASSETTE">Cassette:RunBinding("PREVIOUS")</Binding>
+    <Binding name="CASSETTE_VOLUMEUP" category="BINDING_HEADER_CASSETTE">Cassette:RunBinding("VOLUMEUP")</Binding>
+    <Binding name="CASSETTE_VOLUMEDOWN" category="BINDING_HEADER_CASSETTE">Cassette:RunBinding("VOLUMEDOWN")</Binding>
+    <Binding name="CASSETTE_MUTE" category="BINDING_HEADER_CASSETTE">Cassette:RunBinding("MUTE")</Binding>
+    <Binding name="CASSETTE_SHUFFLE" category="BINDING_HEADER_CASSETTE">Cassette:RunBinding("SHUFFLE")</Binding>
+    <Binding name="CASSETTE_LIKE" category="BINDING_HEADER_CASSETTE">Cassette:RunBinding("LIKE")</Binding>
+    <Binding name="CASSETTE_PLAYER" category="BINDING_HEADER_CASSETTE">Cassette:RunBinding("PLAYER")</Binding>
+    <Binding name="CASSETTE_BROWSER" category="BINDING_HEADER_CASSETTE">Cassette:RunBinding("BROWSER")</Binding>
+</Bindings>

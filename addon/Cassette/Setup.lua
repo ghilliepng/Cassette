@@ -127,8 +127,9 @@ function JB:RefreshSetup()
     f.companionText:SetText("Companion is installed: Cassette can show and control your music.")
     f.url:Hide()
   else
+    local needed = self:AppNeeded()
     f.companionText:SetText("A small program that talks to your music app for the game. Get it here, start it, then "
-      .. "type /reload (if it's running already, give it a moment):")
+      .. "type /reload (if it's running already, give it a moment):" .. (needed and ("\n" .. needed) or ""))
     f.url:Show()
   end
   local spotify = self:IsSpotify()
@@ -198,14 +199,13 @@ function JB:StartSetup()
 end
 
 -- "What's new", for players who'd done the setup before this version: shown once.
-JB.NEWS = "0.3.1"
+JB.NEWS = "0.4.0"
 local NEWS_TEXT = {   -- (the first words in the accent colour)
-  { "Like songs:", " click the heart beside the song's title to save it to your Spotify Liked Songs, "
-    .. "or click again to remove it. It's in the Stacked, Card and Compact styles; in any style, type "
-    .. "/cassette like or /cassette unlike. You can hide the heart in the options." },
-  { "Equalizer:", " moving bars in place of the album art, if you like. Turn it on or off in the options." },
-  { "App updates:", " when a new Cassette app is out, a window offers it, and it updates in a few "
-    .. "seconds without leaving the game." },
+  { "Keybinds:", " keys for play/pause, next, volume, mute, like and more. Set them with the button below, "
+    .. "from the options, or with /tape keybinds (they're in WoW's Key Bindings too)." },
+  { "More versions of WoW:", " Cassette now runs on WoW Classic Era, Burning Crusade Classic Anniversary, "
+    .. "Mists of Pandaria Classic and retail, as well as WoW Forever. Outside Forever it needs Cassette app "
+    .. "0.4.0 or newer." },
 }
 
 function JB:ShowNews()
@@ -221,12 +221,14 @@ function JB:ShowNews()
       fs:SetSpacing(3)
       f.lines[i] = fs
     end
-    -- the equalizer, one click away (it hides once it's on)
-    f.try = UI.Button(f, "Try the equalizer", 130, function()
-      JB.db.coverEq = true
-      JB:RefreshWidget()
-      JB.UI.RefreshAll()
-      JB:RefreshNews()
+    -- the keybinds, one click away
+    f.keys = UI.Button(f, "Set keybinds", 130, function()
+      if not JB.ShowKeybinds then   -- Keybinds.lua is new: some clients need a full restart
+        JB:Print("restart WoW once to finish installing the keybinds.")
+        return
+      end
+      f:Hide()
+      JB:ShowKeybinds()
     end)
     f.appLine = UI.Text(f, 11.5, "dim")
     f.appLine:SetWidth(nw - 32)
@@ -264,12 +266,9 @@ function JB:RefreshNews()
     fs:SetText(hex .. NEWS_TEXT[i][1] .. "|r" .. NEWS_TEXT[i][2])
     y = y - height(fs, 2) - 10
   end
-  f.try:SetShown(JB.db.coverEq ~= true)
-  if f.try:IsShown() then
-    f.try:ClearAllPoints()
-    f.try:SetPoint("TOPLEFT", 16, y - 2)
-    y = y - 26 - 12
-  end
+  f.keys:ClearAllPoints()
+  f.keys:SetPoint("TOPLEFT", 16, y - 2)
+  y = y - 26 - 12
   local app
   if s.appUpdating then
     app = ("Updating the Cassette app to %s. It restarts by itself in a few seconds."):format(s.appUpdating)

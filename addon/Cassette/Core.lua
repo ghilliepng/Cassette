@@ -9,9 +9,28 @@
 local ADDON, JB = ...
 _G.Cassette = JB
 
-JB.version = "0.3.1"
+JB.version = "0.4.0"
 JB.MEDIA = "Interface\\AddOns\\Cassette\\Media\\"
 JB.startTime = GetTime()
+
+-- WoW Forever, or another version of the game. Forever has its own project number; the fallback,
+-- should that name go, is its version (1.6x: 16000 up, where Classic Era is 115xx).
+do
+  local forever = _G.WOW_PROJECT_CAMELOT
+  if forever ~= nil then
+    JB.isForever = _G.WOW_PROJECT_ID == forever
+  else
+    local toc = GetBuildInfo and select(4, GetBuildInfo())
+    JB.isForever = type(toc) == "number" and toc >= 16000 and toc < 20000
+  end
+end
+
+-- Said where the app isn't answering. nil on WoW Forever, which any version of the app knows;
+-- the other versions of the game need the app from 0.4.0.
+function JB:AppNeeded()
+  if self.isForever then return nil end
+  return "This version of WoW needs Cassette app 0.4.0 or newer."
+end
 
 JB.state = {
   connected = false,      -- a record arrived and nothing has gone unanswered since
@@ -331,6 +350,8 @@ SlashCmdList.CASSETTE = function(input)
       if JB.setup and JB.setup:IsShown() then JB:RefreshSetup() end
       JB:ShowSetup()
     else JB:Print("restart WoW once to finish installing the setup window.") end
+  elseif cmd == "keybinds" or cmd == "keys" or cmd == "binds" then
+    if JB.ToggleKeybinds then JB:ToggleKeybinds() else JB:Print("restart WoW once to finish installing the keybinds.") end
   elseif cmd == "like" or cmd == "unlike" then   -- Spotify's Liked Songs
     local why = JB:Like(cmd == "like")
     JB:Print(why or (cmd == "like" and "saving the song to your Liked Songs." or "taking the song out of your Liked Songs."))
@@ -388,6 +409,7 @@ SlashCmdList.CASSETTE = function(input)
       JB.nonce, JB.mailCursor, JB.MAIL, JB.nextRecord, JB.RECORDS, JB.nextArt, JB.ART,
       s.connected and "companion answering" or "companion not answering", JB:MusicName(),
       s.available and (s.playing and "playing" or "paused") or "not open"))
+    if not s.connected and JB:AppNeeded() then JB:Print(JB:AppNeeded()) end
     local st = JB.stats
     if st then
       JB:Print(("file reads: %d, slow (over 1 s): %d, gave up: %d, slowest: %.1f s; slow frames: %d"):format(
@@ -404,6 +426,7 @@ SlashCmdList.CASSETTE = function(input)
     end
   else
     JB:Print("/tape options  |  /tape setup  (/tape setup new: as a new player sees it)  |  /tape  show or hide  |  /tape reset  |  /tape status")
+    JB:Print("/tape keybinds  set keys for play, next, volume and the rest")
     JB:Print("/tape like  |  /tape unlike  save the song playing to your Spotify Liked Songs, or take it out")
     JB:Print("/tape duck  dip on or off  |  /tape duck 30  how low the music goes (% of your volume)")
     JB:Print("/tape duck chatter on  which of Spoken's parts dip it (quests, gossip, readables, places, bosses, chatter)")
