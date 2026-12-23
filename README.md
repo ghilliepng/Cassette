@@ -10,7 +10,7 @@ right in your UI. It can also turn
 your music down while the [Spoken](https://www.curseforge.com/wow/addons/spoken) addon reads
 NPC dialogue.
 
-Made for **WoW Forever**. Windows only.
+Works with **WoW Forever, Retail, Classic Era, MoP Classic and TBC Anniversary**. Windows only.
 
 ## Features
 
@@ -27,6 +27,11 @@ Made for **WoW Forever**. Windows only.
   for songs, albums and artists. Lists scroll; the song that's playing shows in your accent colour.
 - **Quieter during dialogue:** with Spoken installed, Spotify turns down while it reads to you, and
   stays down until it's finished, even if you walk away.
+- **Keybinds:** play/pause, next, previous, volume, mute, shuffle, like, show or hide the player, and
+  the music browser. Set them in Cassette's options under **Keybinds**, or in WoW's own Key Bindings
+  page.
+- **Every WoW version at once:** one app looks after all the versions you have installed, even two
+  open at the same time.
 - **Settings:** right-click the player, or type `/cassette options`.
 - **Keeps itself up to date:** when there's a new version of the app, a window in game offers it
   (the tray says so too), and one click installs it without leaving the game.
@@ -53,14 +58,21 @@ The app doesn't read or change the game's memory, inject anything, or press keys
    click **More info**, then **Run anyway**. (See below for why.)
 3. The installer puts Cassette in your Start menu and can start it with Windows. It runs quietly
    in the system tray.
-4. The app finds WoW Forever and installs the addon if you don't have it yet. You can also get
-   the addon from CurseForge or Wago.
+4. The app finds the WoW versions on your PC and installs the addon in each one that doesn't have it
+   yet. You can also get the addon from CurseForge or Wago.
 5. Start WoW, or type `/reload` if it's already open. A short setup window walks you through the rest.
 
-If the app says it couldn't find WoW Forever, start the game and it finds it then, or choose
-**Find WoW Forever...** in the tray icon's menu and pick your World of Warcraft folder.
+If the app says it couldn't find World of Warcraft, start the game and it finds it then, or choose
+**Find World of Warcraft...** in the tray icon's menu and pick your World of Warcraft folder.
 
-To remove Cassette, uninstall it from Windows Settings > Apps like any other program.
+Don't want Cassette in one of them? Delete the `Cassette` folder from that game's
+`Interface\AddOns`, and the app leaves it out from then on. To have it back, choose
+**Find World of Warcraft...** and pick that game's folder (`_retail_`, for example).
+
+A PTR or beta gets Cassette's music once you've put the addon in it yourself.
+
+To remove Cassette, uninstall it from Windows Settings > Apps like any other program. It offers to
+remove the addon from your games too.
 
 ### Updates
 
@@ -147,12 +159,12 @@ you anywhere.
 
 ## Building from source
 
-- **Addon:** the `addon/Cassette` folder. Copy it into `_forever_\Interface\AddOns`.
+- **Addon:** the `addon/Cassette` folder. `tools\deploy.ps1` copies it into every installed game's
+  `Interface\AddOns`, or into one with `-Game Retail`.
 - **App:** Python 3.12. `companion\cassette.py` is the app; `tools\build_app.py` builds
   `Cassette.exe` and the installer (needs PyInstaller and Inno Setup 7).
 - **Tests:** `tools\luatest\run_all.py` (the addon, against a WoW stand-in), plus
-  `tools\test_browse.py`, `tools\sim_protocol.py`, `tools\test_duck.py`, `tools\test_players.py`,
-  `tools\test_likes.py` and `tools\test_updates.py`.
+  `tools\sim_protocol.py` and every `tools\test_*.py` (the app).
 
 ## Screenshots
 

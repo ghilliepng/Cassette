@@ -56,7 +56,9 @@ jobs:
       - name: Package (and upload, for a release)
         uses: BigWigsMods/packager@v2
         with:
-          # -n: name the zip Cassette-v0.1.2.zip and the CurseForge file v0.1.2 (no "-forever")
+          # The game versions come from the TOC's "## Interface:" line, which lists every game's,
+          # separated by commas: one zip and one CurseForge file, marked for all of them.
+          # -n: name the zip Cassette-v0.1.2.zip and the CurseForge file v0.1.2 (no game's name in it)
           # -d: build only, no upload
           args: "-n {package-name}-{project-version}:{project-version} ${{ github.event_name != 'release' && '-d' || '' }}"
         env:
@@ -77,8 +79,26 @@ jobs:
             echo "::error::CurseForge refused the key (HTTP $code)"
             exit 1
           fi
-          echo "CurseForge accepts the key. Its WoW Forever game versions:"
-          jq -r '.[] | select(.gameVersionTypeID == 88568) | "  \(.name)"' "$RUNNER_TEMP/versions.json"
+          echo "CurseForge accepts the key. The game versions the TOC lists, and whether CurseForge has them:"
+          for i in $(sed -n 's/^## Interface:[[:space:]]*//p' addon/Cassette/Cassette.toc | tr -d '\r' | tr ',' ' '); do
+            # (the packager's own numbers for each game; see upload_curseforge in its release.sh)
+            case $i in
+              11???) game="Classic Era" type=67408 ;;
+              16???) game="WoW Forever" type=88568 ;;
+              20???) game="TBC Anniversary" type=73246 ;;
+              50???) game="MoP Classic" type=79434 ;;
+              *) game="Retail" type=517 ;;
+            esac
+            version="$((i / 10000)).$((i / 100 % 100)).$((i % 100))"
+            if jq -e --arg v "$version" --argjson t "$type" \
+                'any(.[]; .gameVersionTypeID == $t and .name == $v)' "$RUNNER_TEMP/versions.json" > /dev/null; then
+              echo "  $game $version: yes"
+            else
+              echo "::warning::CurseForge has no $game $version yet: the packager would use an earlier one"
+              jq -r --argjson t "$type" '[.[] | select(.gameVersionTypeID == $t) | .name] | "    it has: " + join(", ")' \
+                "$RUNNER_TEMP/versions.json"
+            fi
+          done
 
       - uses: actions/upload-artifact@v7
         with:

@@ -334,13 +334,13 @@ cassette.save_config = lambda cfg: saved.append(dict(cfg))
 try:
     looks = []
     c = cassette.Companion.__new__(cassette.Companion)
-    c.cfg = {"addon_dir": r"C:\nowhere\Interface\AddOns\Cassette"}
-    c.browser = NS(set_look=lambda *a: None)
-    c.live = NS(set_look=lambda *a: looks.append(a))
+    c.cfg = {"addon_dir": r"C:\nowhere\_forever_\Interface\AddOns\Cassette"}
+    game = NS(name="WoW Forever", folder=r"C:\nowhere\_forever_", addon_dir=c.cfg["addon_dir"],
+              browser=NS(set_look=lambda *a: None), live=NS(set_look=lambda *a: looks.append(a)))
     look = ["40", "30", "215", "96", "ellesmere", "Interface/AddOns/X/font.ttf"]
-    c.on_look(look)
+    c.on_look(game, look)
     check("a look from the game is kept in the config", (len(saved), saved[-1].get("look")), (1, look))
-    c.on_look(list(look))
+    c.on_look(game, list(look))
     check("...and not saved again when it's the same", len(saved), 1)
     check("...and drawn with both times", len(looks), 2)
 finally:
