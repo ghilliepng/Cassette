@@ -1,7 +1,8 @@
 ## {name} {version}
 
 **Download:** `{setup}`, below. Run it, and Cassette goes in your Start menu and system tray. It
-finds WoW Forever and installs the addon if you don't have it yet.
+finds the WoW versions on your PC (WoW Forever, Retail, Classic Era, MoP Classic and TBC Anniversary) and
+installs the addon in each one that doesn't have it yet.
 
 ### "Windows protected your PC"?
 
@@ -24,4 +25,9 @@ It should print this SHA-256:
 
 ### What's new
 
-- (fill in)
+- **Every WoW version:** Cassette now works with Retail, Classic Era, MoP Classic and TBC Anniversary as
+  well as WoW Forever. One app looks after them all, even two open at once. It puts the addon in each
+  one you have installed; delete it from a game and it stays out.
+- **Keybinds:** play/pause, next, previous, volume, mute, shuffle, like, show or hide the player, and the
+  music browser. Set them in Cassette's options under Keybinds, or in WoW's own Key Bindings page.
+- **Uninstalling** offers to remove the addon from every game it was put in.

@@ -651,10 +651,21 @@ class Companion:
     def check_files(self):
         """An addon manager (CurseForge, WowUp) updating the addon replaces its whole folder, and
         the placeholder files in live\\ go with it, so nothing can reach the game: setup_games
-        makes them again. It's woken for an addon that has turned up since, too."""
+        makes them again. Not until the folder has stopped changing: deleting 30,000 files takes a
+        while, and new ones appearing meanwhile would get in the way of whoever is deleting it.
+        It's woken for an addon that has turned up since, too."""
         for game in self.games:
             if game.ready and not os.path.exists(game.live.path("m0")):
                 self.set_ready(game, False)
+                game.settling = game.files_left()
+                log(f"{game.name}: the addon's files are going")
+                continue
+            if game.settling is not None:
+                left = game.files_left()
+                if left != game.settling:
+                    game.settling = left
+                    continue
+                game.settling = None
                 log(f"{game.name}: the addon's folder was replaced (an addon update?)" if game.has_addon()
                     else f"{game.name}: the addon was removed")
             if not game.ready and game.has_addon() and time.time() - game.failed > 60:
@@ -894,7 +905,8 @@ class Companion:
 
     def next_to_prepare(self, tried):
         """Open games first, then the last one played."""
-        waiting = [g for g in self.games if not g.ready and g not in tried and g.has_addon()]
+        waiting = [g for g in self.games
+                   if not g.ready and g.settling is None and g not in tried and g.has_addon()]
         last = self.cfg.get("last_game") or self.cfg.get("addon_dir")
         return min(waiting, key=lambda g: (not g.open, not same_path(g.addon_dir, last)), default=None)
 

@@ -299,9 +299,20 @@ def main():
     # -- the addon's folder replaced by an addon manager, in one game --
     c.on_windows(screen)
     c.notes.clear()
+    names = sorted(os.listdir(retail.live.dir))
+    os.remove(retail.live.path("m0"))
+    c.look_again.clear()
+    c.check_files()
+    for n in names[:50]:
+        if n != "m0.tga":
+            os.remove(os.path.join(retail.live.dir, n))
+    c.check_files()
+    c.setup_round()
+    check("an addon folder that's being deleted is left alone meanwhile", not retail.ready and not c.look_again.is_set()
+          and not os.path.exists(retail.live.path("m0")))
     shutil.rmtree(retail.addon_dir)
     write_addon(retail.addon_dir, "0.4.0")
-    c.look_again.clear()
+    c.check_files()
     c.everyone.publish()
     check("news while an addon's folder is being replaced: no error, nothing left there",
           not os.path.exists(retail.live.dir) and not any("failed" in m for m in logged), logged[-3:])

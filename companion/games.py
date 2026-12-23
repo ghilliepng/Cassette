@@ -23,12 +23,20 @@ class Game:
         self.open = False           # one of its windows is there
         self.ready = False          # the addon and its placeholder files are there: talking to the game
         self.checked = False        # this start of the app has put (or updated) the addon in it
+        self.settling = None        # its files went missing: how many were left at the last look
         self.problem = None         # what stopped the addon going in, as last logged
         self.failed = 0.0           # time.time() its placeholder files last couldn't be made
         self.last_message = 0.0     # time.time() of its last message
 
     def has_addon(self):
         return os.path.isfile(os.path.join(self.addon_dir, wowfind.ADDON + ".toc"))
+
+    def files_left(self):
+        """How many files are in its live folder (-1: no folder)."""
+        try:
+            return len(os.listdir(self.live.dir))
+        except OSError:
+            return -1
 
     def sync(self):
         """Its files are written to only while it's open and they're all there."""

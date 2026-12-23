@@ -5,6 +5,8 @@
 **Control your music from inside WoW:** Spotify, or YouTube Music and Apple Music in beta. A compact player with the song that's playing, its cover, a
 live progress bar you can click to jump around the song, and the controls, right in your UI.
 
+Works with **WoW Forever, Retail, Classic Era, MoP Classic and TBC Anniversary**.
+
 - **Stays in sync:** song, artist and cover change the moment your music does.
 - **Play, pause, skip and shuffle** with a click, and a **volume slider**.
 - **Spotify, YouTube Music or Apple Music:** YouTube Music works in your browser, its
@@ -14,6 +16,8 @@ live progress bar you can click to jump around the song, and the controls, right
   `/cassette like`).
 - **Your Spotify:** playlists, liked songs, and search for songs, albums and artists, in a
   scrolling browser. The song that's playing is highlighted.
+- **Keybinds:** play/pause, next, previous, volume, mute, shuffle, like, show or hide the player, and
+  the music browser. Set them in Cassette's options under **Keybinds**, or in WoW's own Key Bindings page.
 - **Out of the way when you want:** a minimap icon shows or hides the player, and an option
   keeps it hidden at login until music starts.
 - **Quieter during dialogue:** with [Spoken](https://www.curseforge.com/wow/addons/spoken), your
@@ -30,7 +34,8 @@ live progress bar you can click to jump around the song, and the controls, right
 WoW addons can't talk to your music app on their own, so Cassette comes with a small app that runs in
 your system tray. **Download it from GitHub:** https://github.com/ghilliepng/Cassette/releases/latest
 
-It tells you in game when there's a new version, and updates itself with one click.
+One app works with every WoW version on your PC, even two open at once. It tells you in game when
+there's a new version, and updates itself with one click.
 
 When you run the installer, Windows will probably say **"Windows protected your PC"**. That's
 because Cassette is free and isn't signed with a paid certificate. Click **More info**, then

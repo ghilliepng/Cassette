@@ -24,7 +24,7 @@ SQ, MAXLEN = 1, 120            # pixel size of each 3-bit "square"; longest data
 MAXSQ = 2 + (24 + 8 * MAXLEN + 2) // 3
 WINDOW_CLASSES = ("waApplication Window", "GxWindowClass")  # WoW Forever 1.60, older clients
 
-Window = namedtuple("Window", "hwnd folder")   # folder: the game's (...\\_retail_), "" if Windows won't say
+Window = namedtuple("Window", "hwnd folder")   # folder: the game's (its _retail_, say), "" if Windows won't say
 
 _u, _g = ctypes.windll.user32, ctypes.windll.gdi32
 _u.FindWindowW.restype = wintypes.HWND
