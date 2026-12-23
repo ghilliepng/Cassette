@@ -607,7 +607,8 @@ function UI.Button(parent, text, w, onClick, primary)
           s.native = add(native)
           native:SetAllPoints()
           native:SetText(text)
-          native:SetScript("OnClick", function(...) onClick(b, ...) end)
+          native:SetScript("OnClick", function(_, ...) onClick(b, ...) end)   -- (as below: b, button)
+          if b.clicks then native:RegisterForClicks(unpack(b.clicks)) end
           return
         end
         b.noNative = true
@@ -674,6 +675,14 @@ function UI.Button(parent, text, w, onClick, primary)
   b:SetScript("OnMouseUp", function() down = false paint() end)
   b:SetScript("OnClick", onClick)
   b.Paint = paint
+  -- which mouse buttons click it (the game's own button, on top in Modern, too)
+  function b:Clicks(...)
+    b.clicks = { ... }
+    b:RegisterForClicks(...)
+    for _, set in pairs(b.themed.skin) do
+      if set.native then set.native:RegisterForClicks(...) end
+    end
+  end
   table.insert(UI.refreshers, paint)
   paint()
   return b

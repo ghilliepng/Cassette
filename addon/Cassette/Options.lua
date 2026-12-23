@@ -104,10 +104,21 @@ function JB:CreateOptions()
   L.add(JB:HideIdleCheck(f), 18, 4)
   L.add(UI.Check(f, "Minimap icon", function() return db.minimapIcon end,
     function(v) db.minimapIcon = v; JB:RefreshMinimapIcon() end), 18, 6)
-  L.add(UI.Button(f, "Reset position", 110, function()
+  local reset = L.add(UI.Button(f, "Reset position", 110, function()
     db.point, db.scale = JB.DEFAULTS.point, 1
     apply()
   end), 22, 16)
+  -- beside it: the column has no room for another row
+  local keys = UI.Button(f, "Keybinds...", 110, function()
+    if not JB.ShowKeybinds then   -- Keybinds.lua is new: some clients need a full restart
+      JB:Print("restart WoW once to finish installing the keybinds.")
+      return
+    end
+    f:Hide()
+    JB:ShowKeybinds()
+  end)
+  keys:SetPoint("LEFT", reset, "RIGHT", 8, 0)
+  f.keybindsButton = keys
 
   -- right: Spoken and the music app
   local R = column(f, 16 + COL + 48)
@@ -171,6 +182,7 @@ function JB:RefreshOptionsStatus()
   local good, bad, dim = hex(self:Accent()), "|cffff6b6b", hex(self:Colour("dim"))
   local spotify = self:IsSpotify()
   local text = ("Cassette app: %s|r"):format(s.connected and good .. "running" or bad .. "not running")
+  if not s.connected and not self.isForever then text = text .. "\n" .. dim .. "Needs version 0.4.0 or newer.|r" end
   if spotify then
     text = text .. ("\nSpotify account: %s|r"):format(s.account and good .. "connected" or bad .. "not connected")
     if not s.account then text = text .. "\n" .. dim .. "Connect it for playlists, liked songs and search.|r" end

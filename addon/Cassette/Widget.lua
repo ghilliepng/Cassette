@@ -34,9 +34,13 @@ local _, JB = ...
 local M = JB.MEDIA
 local TITLE_H, ARTIST_H = 16, 14   -- render.TITLE_UNITS / ARTIST_UNITS
 
-local function tip(owner, text)   -- (text: a string, or a function giving one, or nil for none)
+-- (text: a string, or a function giving one, or nil for none. binding: the control's id in
+-- Keybinds.lua: its key is added, and a button with no text of its own gets a tooltip once bound)
+local function tip(owner, text, binding)
   owner:HookScript("OnEnter", function(self)
     local t = type(text) == "function" and text() or text
+    local key = binding and JB.BoundKey and JB:BoundKey(binding)
+    if key then t = (t or JB:BindingLabel(binding)) .. " |cffaaaaaa(" .. key .. ")|r" end
     if not t then return end
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     GameTooltip:SetText(t, 1, 1, 1)
@@ -46,9 +50,9 @@ local function tip(owner, text)   -- (text: a string, or a function giving one, 
 end
 
 -- an icon in the theme's colours (UI.lua), with a tooltip
-local function iconButton(parent, icon, size, onClick, text, colour)
+local function iconButton(parent, icon, size, onClick, text, colour, binding)
   local b = JB.UI.Icon(parent, icon, size, onClick, colour)
-  if text then tip(b, text) end
+  if text or binding then tip(b, text, binding) end
   return b
 end
 
@@ -543,6 +547,60 @@ function JB:PinPeekEdge(keep)
   end
 end
 
+--------------------------------------------------------------------------------
+-- The controls: the player's buttons and the keybinds (Keybinds.lua) both come through here.
+-- A change shows straight away; the companion confirms.
+--------------------------------------------------------------------------------
+
+function JB:PlayPause()
+  local s = self.state
+  s.position, s.anchor = self:Position(), GetTime()
+  s.playing = not s.playing
+  self:RefreshWidget()
+  self:Command("P")
+end
+
+function JB:NextSong()
+  self:Command("N")
+end
+
+function JB:PreviousSong()
+  self:Command("B")
+end
+
+function JB:ToggleShuffle()
+  local s = self.state
+  if not self:CanShuffle() then
+    self:Print(("%s doesn't let other apps shuffle: use the shuffle in %s itself."):format(
+      self:MusicName(), self:MusicName()))
+    return
+  end
+  s.shuffle = not s.shuffle
+  self:RefreshWidget()
+  if self.RefreshBrowser then self:RefreshBrowser() end
+  self:Command("S")
+end
+
+function JB:ToggleMute()
+  self.state.muted = not self.state.muted
+  self:RefreshWidget()
+  self:Command("M")
+end
+
+-- the heart: like the song playing, or take it out; says why if it can't
+function JB:LikeSong()
+  local why = self:Like()
+  if why then self:Print(why) end
+end
+
+function JB:OpenOrCloseBrowser()
+  if self.ToggleBrowser then
+    self:ToggleBrowser()
+  else  -- Browser.lua is new: some clients only load new files after a full restart
+    self:Print("restart WoW once to finish installing the browser.")
+  end
+end
+
 function JB:CreateWidget()
   local f = CreateFrame("Frame", "CassetteWidget", UIParent)
   self.widget = f
@@ -578,34 +636,17 @@ function JB:CreateWidget()
   -- shuffle / previous / play / next, together
   f.controls = CreateFrame("Frame", nil, f)
   f.controls:SetSize(86, 20)   -- (its sizes and gaps: controlsRow's PLAY_OFF_CENTRE counts on them)
-  f.shuffle = iconButton(f.controls, "shuffle", 13, function()
-    local s = self.state
-    if not self:CanShuffle() then
-      self:Print(("%s doesn't let other apps shuffle: use the shuffle in %s itself."):format(
-        self:MusicName(), self:MusicName()))
-      return
-    end
-    s.shuffle = not s.shuffle   -- show it straight away; the companion confirms
-    self:RefreshWidget()
-    if self.RefreshBrowser then self:RefreshBrowser() end
-    self:Command("S")
-  end, nil, function(hover)
+  f.shuffle = iconButton(f.controls, "shuffle", 13, function() self:ToggleShuffle() end, nil, function(hover)
     if not self.state.shuffle then return nil end
     if hover then return self:AccentLight() end
     return self:Accent()
-  end)
+  end, "SHUFFLE")
   f.shuffle:SetPoint("LEFT")
-  f.prev = iconButton(f.controls, "prev", 16, function() self:Command("B") end)
+  f.prev = iconButton(f.controls, "prev", 16, function() self:PreviousSong() end, nil, nil, "PREVIOUS")
   f.prev:SetPoint("LEFT", f.controls, "LEFT", 13 + 8, 0)   -- (past shuffle, 13 wide; not tied to it: controlsRow moves shuffle away)
-  f.play = iconButton(f.controls, "play", 20, function()
-    local s = self.state
-    s.position, s.anchor = self:Position(), GetTime()
-    s.playing = not s.playing   -- show it straight away; the companion confirms
-    self:RefreshWidget()
-    self:Command("P")
-  end)
+  f.play = iconButton(f.controls, "play", 20, function() self:PlayPause() end, nil, nil, "PLAYPAUSE")
   f.play:SetPoint("LEFT", f.prev, "RIGHT", 6, 0)
-  f.next = iconButton(f.controls, "next", 16, function() self:Command("N") end)
+  f.next = iconButton(f.controls, "next", 16, function() self:NextSong() end, nil, nil, "NEXT")
   f.next:SetPoint("LEFT", f.play, "RIGHT", 6, 0)
 
   -- volume: a speaker (click to mute) and the number. Hovering them brings out a slider just
@@ -620,11 +661,8 @@ function JB:CreateWidget()
   end)
   f.volume:EnableMouseWheel(true)
   f.volume:SetScript("OnMouseWheel", function(_, delta) self:WheelVolume(delta) end)
-  f.speaker = iconButton(f.volume, "speaker", 13, function()
-    self.state.muted = not self.state.muted
-    self:RefreshWidget()
-    self:Command("M")
-  end)
+  -- (no tooltip: the volume slider comes out where it would be)
+  f.speaker = iconButton(f.volume, "speaker", 13, function() self:ToggleMute() end)
   f.speaker:SetPoint("LEFT")
   f.speaker:EnableMouseWheel(true)
   f.speaker:SetScript("OnMouseWheel", function(_, delta) self:WheelVolume(delta) end)
@@ -650,29 +688,20 @@ function JB:CreateWidget()
   pop.text:SetJustifyH("RIGHT")
   f.volInline = self:VolumeSlider(f)
 
-  f.list = iconButton(f, "note", 15, function()
-    if self.ToggleBrowser then
-      self:ToggleBrowser()
-    else  -- Browser.lua is new: some clients only load new files after a full restart
-      self:Print("restart WoW once to finish installing the browser.")
-    end
-  end, function()
+  f.list = iconButton(f, "note", 15, function() self:OpenOrCloseBrowser() end, function()
     return self:IsSpotify() and "Your music: playlists, liked songs, search"
       or "Playlists, liked songs and search: Spotify only, for now"
-  end)
+  end, nil, "BROWSER")
 
   -- the heart: the song playing in your Spotify Liked Songs, or not. Filled in the accent colour
   -- when it is; faint while the app checks a new song, or when it can't be used (the tooltip says why).
-  f.like = iconButton(f, "heart", 14, function()
-    local why = self:Like()
-    if why then self:Print(why) end
-  end, function()
+  f.like = iconButton(f, "heart", 14, function() self:LikeSong() end, function()
     return self:LikeBlocked() or (self.state.like == 2 and "Remove from your Liked Songs" or "Save to your Liked Songs")
   end, function(hover)
     if self.state.like ~= 2 or self:LikeBlocked() then return nil end
     if hover then return self:AccentLight() end
     return self:Accent()
-  end)
+  end, "LIKE")
   f.like:Hide()
 
   f.time = f:CreateFontString(nil, "OVERLAY")
@@ -893,9 +922,14 @@ local function statusText(s)
     return "Type /reload to keep it live", "Cassette has used its files for this session"
   end
   if not s.connected then
-    if s.everConnected then return "Companion isn't answering", "Is the Cassette companion still running?" end
+    -- (outside WoW Forever, an app before 0.4.0 can't answer: the second line says which one)
+    if s.everConnected then
+      return "Companion isn't answering",
+        JB.isForever and "Is the Cassette companion still running?" or "Is it running? (0.4.0 or newer)"
+    end
     if GetTime() - JB.startTime < 15 then return "Connecting to Cassette...", "" end
-    return "Start the Cassette companion", "then /reload if WoW was already open"
+    return "Start the Cassette companion",
+      JB.isForever and "then /reload if WoW was already open" or "(0.4.0 or newer), then /reload"
   end
   if not JB:AppFollowsMusicApp() then
     return "Update the Cassette app", ("to use it with %s"):format(JB:MusicName())

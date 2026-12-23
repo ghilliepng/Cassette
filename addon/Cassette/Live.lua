@@ -355,7 +355,7 @@ function JB:UpdateApp()
   elseif s.appOld then
     self:Print("app on your PC is too old to update itself: get the new one from " .. self.COMPANION_URL)
   elseif not s.connected then
-    self:Print("app isn't running.")
+    self:Print("app isn't running." .. (self:AppNeeded() and (" " .. self:AppNeeded()) or ""))
   elseif s.appVersion then
     self:Print(("app is up to date (%s)."):format(s.appVersion))
   else

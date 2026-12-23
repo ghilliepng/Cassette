@@ -18,8 +18,26 @@ local function natural(self)
   if f then return f[1], f[2] end
   return 5, 1
 end
+-- Shown or hidden; like WoW, hiding a frame fires OnHide on it and on everything showing inside it.
+local function showingUnder(f, root)
+  while f and f ~= root do
+    if not f.shown then return false end
+    f = f.parent
+  end
+  return f == root
+end
+local function setShown(self, v)
+  v = v and true or false
+  if self.shown == v then return end
+  self.shown = v
+  if v then return end
+  if self.scripts.OnHide then self.scripts.OnHide(self) end
+  for _, f in ipairs(frames) do
+    if f ~= self and f.scripts.OnHide and showingUnder(f, self) then f.scripts.OnHide(f) end
+  end
+end
 local function mock(kind)
-  local m = { scripts = {}, kind = kind, shown = true, w = 0, h = 0 }
+  local m = { scripts = {}, events = {}, kind = kind, shown = true, w = 0, h = 0 }
   return setmetatable(m, { __index = function(t, k)
     if type(k) ~= "string" or not k:match("^%u") then return nil end  -- only WoW-style Methods exist
     local f
@@ -57,9 +75,13 @@ local function mock(kind)
     elseif k == "SetPoint" then f = function(self, p, rel, rp, x, y) self.anchor = { p, rel, rp, x, y } end   -- (the last one: tests check placings)
     elseif k == "SetAlpha" then f = function(self, a) self.alpha = a end
     elseif k == "GetAlpha" then f = function(self) return self.alpha or 1 end
-    elseif k == "SetShown" then f = function(self, v) self.shown = v and true or false end
-    elseif k == "Show" then f = function(self) self.shown = true end
-    elseif k == "Hide" then f = function(self) self.shown = false end
+    elseif k == "SetShown" then f = setShown
+    elseif k == "Show" then f = function(self) setShown(self, true) end
+    elseif k == "Hide" then f = function(self) setShown(self, false) end
+    elseif k == "RegisterEvent" then f = function(self, e) self.events[e] = true end
+    elseif k == "UnregisterEvent" then f = function(self, e) self.events[e] = nil end
+    elseif k == "UnregisterAllEvents" then f = function(self) for e in pairs(self.events) do self.events[e] = nil end end
+    elseif k == "RegisterForClicks" then f = function(self, ...) self.clicks = { ... } end
     elseif k == "IsShown" then f = function(self) return self.shown end
     elseif k == "SetTexture" then f = function(self, p)
         self.path = p
@@ -116,11 +138,42 @@ STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
 tinsert, UISpecialFrames, ChatFontNormal = table.insert, {}, {}
 function UnitClass() return "Rogue", "ROGUE" end
 RAID_CLASS_COLORS = { ROGUE = { r = 1, g = 0.96, b = 0.41 } }
-ADDON_FILES = { "Core", "Strip", "Live", "Duck", "Widget", "Browser", "UI", "Options", "Setup" }
+ADDON_FILES = { "Core", "Strip", "Live", "Duck", "Widget", "Browser", "UI", "Options", "Setup", "Keybinds" }
+
+-- WoW's key bindings. An action's keys come back in the order they were bound.
+BOUND, BOUND_ORDER, OVERRIDE, FAIL_KEYS, SAVES = {}, {}, {}, {}, 0
+_COMBAT, _MODS = false, {}
+function InCombatLockdown() return _COMBAT end
+function SetBinding(key, action)
+  assert(not _COMBAT, "SetBinding in combat")   -- (the game blocks it)
+  if action and FAIL_KEYS[key] then return false end
+  for i = #BOUND_ORDER, 1, -1 do
+    if BOUND_ORDER[i] == key then table.remove(BOUND_ORDER, i) end
+  end
+  BOUND[key] = action
+  if action then BOUND_ORDER[#BOUND_ORDER + 1] = key end
+  _mock_fire("UPDATE_BINDINGS")
+  return true
+end
+function GetBindingKey(action)
+  local keys = {}
+  for _, key in ipairs(BOUND_ORDER) do
+    if BOUND[key] == action then keys[#keys + 1] = key end
+  end
+  return unpack(keys)
+end
+function GetBindingAction(key, override) return (override and OVERRIDE[key]) or BOUND[key] or "" end
+function GetCurrentBindingSet() return 1 end
+function SaveBindings(set) assert(set == 1); SAVES = SAVES + 1 end
+function GetBindingText(key) return key end
+function IsAltKeyDown() return _MODS.alt end
+function IsControlKeyDown() return _MODS.ctrl end
+function IsShiftKeyDown() return _MODS.shift end
+function IsMetaKeyDown() return _MODS.meta end
 SlashCmdList = {}
 printed = {}
 function print(...) printed[#printed + 1] = table.concat({ ... }, " ") end
-function _mock_fire(event, ...) for _, f in ipairs(frames) do if f.scripts.OnEvent then f.scripts.OnEvent(f, event, ...) end end end
+function _mock_fire(event, ...) for _, f in ipairs(frames) do if f.scripts.OnEvent and f.events[event] then f.scripts.OnEvent(f, event, ...) end end end
 function _mock_update(seconds)
   local left = seconds
   while left > 1e-9 do
