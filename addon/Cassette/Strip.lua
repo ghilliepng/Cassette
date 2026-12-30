@@ -18,18 +18,81 @@
 local _, JB = ...
 
 local MAXLEN = 120  -- bytes of data
-local strip, pixels, unit, seq = nil, {}, 1, 0
+local MAXSQ = 2 + math.ceil((24 + 8 * MAXLEN) / 3)
+local strip, pixels, unit, seq, shownCount = nil, {}, 1, 0, 0
 local queue, showing, gen = {}, false, 0
+local offhandHooked = false
+
+local function offhandAPI()
+  local oh = _G.Offhand
+  if type(oh) == "table" and type(oh.API) == "table" then return oh.API end
+end
+
+local function coversTopLeft(x, y, w, h, ph, needW)
+  return type(x) == "number" and type(y) == "number"
+    and type(w) == "number" and type(h) == "number"
+    and w >= needW and h >= 1
+    and x <= 0 and x + w >= needW
+    and y < ph and y + h >= ph
+end
+
+-- True window height in physical pixels and the top-down client pixel origin (ox, oy) for the
+-- strip. Normally (0, 0). When Offhand spans WoW across asymmetrical monitors, (0, 0) can fall
+-- in unmonitored void or a SetWindowRgn cutout (and Classic clients may report stale
+-- GetPhysicalScreenSize() after an external resize), so move the strip to Mainhand's top-left
+-- whenever (0, 0) isn't covered by a visible Offhand region.
+local function screenMetrics()
+  local _, physH = GetPhysicalScreenSize()
+  local h = (physH and physH > 0) and physH or 768
+  local api = offhandAPI()
+  if not api or type(api.GetViewportMetrics) ~= "function" then return h, 0, 0 end
+  local ok, m = pcall(api.GetViewportMetrics)
+  if not ok or type(m) ~= "table" or not m.isSpanned then return h, 0, 0 end
+  local ph = (type(m.physicalHeight) == "number" and m.physicalHeight > 0) and m.physicalHeight or h
+  local pw = (type(m.physicalWidth) == "number" and m.physicalWidth > 0) and m.physicalWidth or nil
+  local needW = pw and math.min(MAXSQ, pw) or MAXSQ
+  if coversTopLeft(m.gamePixelLeft, m.gamePixelBottom, m.gamePixelWidth, m.gamePixelHeight, ph, needW)
+    or coversTopLeft(m.workspacePixelLeft, m.workspacePixelBottom, m.workspacePixelWidth, m.workspacePixelHeight, ph, needW) then
+    return ph, 0, 0
+  end
+  if type(m.workspaceRegions) == "table" then
+    for _, r in ipairs(m.workspaceRegions) do
+      if type(r) == "table" and coversTopLeft(r.pixelX or r.pixelLeft, r.pixelY or r.pixelBottom, r.pixelWidth, r.pixelHeight, ph, needW) then
+        return ph, 0, 0
+      end
+    end
+  end
+  local gx, gy, gw, gh = m.gamePixelLeft, m.gamePixelBottom, m.gamePixelWidth, m.gamePixelHeight
+  if type(gx) == "number" and type(gy) == "number" and type(gw) == "number" and type(gh) == "number" and gw > 0 and gh > 0 then
+    local ox = math.floor(gx + 0.5)
+    local oy = math.floor(ph - (gy + gh) + 0.5)
+    if ox >= 0 and oy >= 0 and (not pw or ox < pw) and oy < ph then
+      return ph, ox, oy
+    end
+  end
+  return ph, 0, 0
+end
 
 local function place()
+  if not offhandHooked then
+    local api = offhandAPI()
+    if api and type(api.RegisterWorkspaceGeometryCallback) == "function" then
+      if pcall(api.RegisterWorkspaceGeometryCallback, "Cassette", place) then
+        offhandHooked = true
+      end
+    end
+  end
   if not strip then return end
-  local _, h = GetPhysicalScreenSize()
-  unit = 768 / ((h and h > 0) and h or 768)   -- one screen pixel, in the strip's units
+  local h, ox, oy = screenMetrics()
+  unit = 768 / h   -- one screen pixel, in the strip's units
+  strip:ClearAllPoints()
+  strip:SetPoint("TOPLEFT", nil, "TOPLEFT", ox * unit, -oy * unit)
   for i, t in ipairs(pixels) do
     t:ClearAllPoints()
     t:SetPoint("TOPLEFT", strip, "TOPLEFT", (i - 1) * unit, 0)
     t:SetSize(unit, unit)
   end
+  if shownCount > 0 then strip:SetSize(shownCount * unit, unit) end
 end
 JB.PlaceStrip = place
 
@@ -39,7 +102,6 @@ local function draw(data)
     strip:SetFrameStrata("TOOLTIP")
     strip:SetFrameLevel(10000)
     strip:SetScale(1)
-    strip:SetPoint("TOPLEFT", nil, "TOPLEFT", 0, 0)
   end
   seq = (seq + 1) % 256
   local sum = (seq * 1 + #data * 2) % 255
@@ -54,6 +116,7 @@ local function draw(data)
   for i = #pixels + 1, count do
     pixels[i] = strip:CreateTexture(nil, "OVERLAY", nil, 7)
   end
+  shownCount = count
   place()
   pixels[1]:SetColorTexture(0, 1, 1, 1)
   pixels[2]:SetColorTexture(1, 1, 0, 1)
@@ -65,7 +128,6 @@ local function draw(data)
     pixels[i]:Show()
   end
   for i = count + 1, #pixels do pixels[i]:Hide() end
-  strip:SetSize(count * unit, unit)
   strip:Show()
 end
 
@@ -87,9 +149,9 @@ local function pump()
 end
 
 function JB:PPU100()
-  local _, h = GetPhysicalScreenSize()
+  local h = screenMetrics()
   local scale = (self.widget and self.widget:GetEffectiveScale()) or UIParent:GetEffectiveScale()
-  return math.floor(scale * ((h and h > 0) and h or 768) / 768 * 100 + 0.5)
+  return math.floor(scale * h / 768 * 100 + 0.5)
 end
 
 local function u16(list, v)
@@ -116,4 +178,5 @@ end
 local ev = CreateFrame("Frame")
 pcall(ev.RegisterEvent, ev, "DISPLAY_SIZE_CHANGED")
 pcall(ev.RegisterEvent, ev, "UI_SCALE_CHANGED")
+pcall(ev.RegisterEvent, ev, "PLAYER_ENTERING_WORLD")
 ev:SetScript("OnEvent", function() place() end)

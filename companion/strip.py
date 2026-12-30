@@ -13,6 +13,7 @@ game's line.
 """
 import ctypes
 import os
+import struct
 import threading
 import time
 from collections import namedtuple
@@ -34,13 +35,26 @@ _u.IsIconic.argtypes = [wintypes.HWND]
 _u.IsWindowVisible.argtypes = [wintypes.HWND]
 _u.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
 _u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+_u.GetWindowRect.restype = wintypes.BOOL
 _u.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+_u.GetClientRect.restype = wintypes.BOOL
+_u.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+_u.GetWindowRgn.restype = ctypes.c_int
+_u.GetWindowRgn.argtypes = [wintypes.HWND, wintypes.HRGN]
 _ENUM = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 _u.EnumWindows.argtypes = [_ENUM, wintypes.LPARAM]
+_MON_ENUM = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC,
+                               ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+_u.EnumDisplayMonitors.restype = wintypes.BOOL
+_u.EnumDisplayMonitors.argtypes = [wintypes.HDC, ctypes.POINTER(wintypes.RECT), _MON_ENUM, wintypes.LPARAM]
 _u.GetDC.restype = wintypes.HDC
 _u.GetDC.argtypes = [wintypes.HWND]
 _u.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
 _u.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+_g.CreateRectRgn.restype = wintypes.HRGN
+_g.CreateRectRgn.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int]
+_g.GetRegionData.restype = wintypes.DWORD
+_g.GetRegionData.argtypes = [wintypes.HRGN, wintypes.DWORD, ctypes.c_void_p]
 _g.CreateCompatibleDC.restype = wintypes.HDC
 _g.CreateCompatibleDC.argtypes = [wintypes.HDC]
 _g.CreateCompatibleBitmap.restype = wintypes.HBITMAP
@@ -155,23 +169,137 @@ def _shown(hwnd):
     return _exists(hwnd) and not _u.IsIconic(hwnd)
 
 
-def readable(windows):
-    """(the windows whose line can be read, the order they're in). With one window up, that's it.
-    With several, those whose corner no other WoW window covers; of two copies of the same game,
-    only the front one (they share the addon's folder, so only one can be answered)."""
+def _intersect(a, b):
+    x1, y1 = max(a[0], b[0]), max(a[1], b[1])
+    x2, y2 = min(a[2], b[2]), min(a[3], b[3])
+    return (x1, y1, x2, y2) if x2 > x1 and y2 > y1 else None
+
+
+def _monitors():
+    """Every display monitor's screen rectangle: [(left, top, right, bottom), ...]."""
+    out = []
+
+    def visit(_hmon, _hdc, lprc, _data):
+        if lprc:
+            r = lprc.contents
+            out.append((r.left, r.top, r.right, r.bottom))
+        return True
+    _u.EnumDisplayMonitors(None, None, _MON_ENUM(visit), 0)
+    return out
+
+
+def _window_rgn_rects(hwnd):
+    """The window's SetWindowRgn clip rectangles in screen coordinates, or None if it has no region."""
+    hrgn = _g.CreateRectRgn(0, 0, 0, 0)
+    if not hrgn:
+        return None
+    try:
+        kind = _u.GetWindowRgn(hwnd, hrgn)
+        if kind == 0:      # ERROR: no region set
+            return None
+        if kind == 1:      # NULLREGION: nothing visible
+            return []
+        size = _g.GetRegionData(hrgn, 0, None)
+        if size < 32:
+            return None
+        buf = (ctypes.c_ubyte * size)()
+        if not _g.GetRegionData(hrgn, size, buf):
+            return None
+        raw = bytes(buf)
+        _, _, count, _ = struct.unpack_from("<4I", raw, 0)
+        wr = wintypes.RECT()
+        if not _u.GetWindowRect(hwnd, ctypes.byref(wr)):
+            return None
+        out = []
+        for i in range(count):
+            off = 32 + i * 16
+            if off + 16 > size:
+                break
+            x1, y1, x2, y2 = struct.unpack_from("<4i", raw, off)
+            out.append((wr.left + x1, wr.top + y1, wr.left + x2, wr.top + y2))
+        return out
+    finally:
+        _g.DeleteObject(hrgn)
+
+
+def _candidate_origins(client, monitors, rgn_rects=None):
+    """Client-relative (ox, oy) top-lefts where the addon's strip can sit on screen.
+    Normally just [(0, 0)]. When a window spans asymmetrical monitors or uses SetWindowRgn
+    (like Offhand), client (0, 0) can sit in unmonitored void or a clipped cutout; intersecting
+    with each monitor individually before the window region preserves each monitor's top-left
+    even when GDI merges adjacent monitors into one horizontal band."""
+    cx, cy, cx2, cy2 = client
+    cw, ch = cx2 - cx, cy2 - cy
+    if cw <= 0 or ch <= 0:
+        return [(0, 0)]
+    min_w = min(64, cw)
+    mon_rects = [r for m in monitors if (r := _intersect(client, m))] if monitors else [client]
+    if not mon_rects:
+        return [(0, 0)]
+    pts = []
+    for mp in mon_rects:
+        sub = [mp] if rgn_rects is None else [r for rr in rgn_rects if (r := _intersect(mp, rr))]
+        for x1, y1, x2, y2 in sub:
+            if x2 - x1 < min_w or y2 <= y1:
+                continue
+            # Skip interior GDI scanline seams within the same monitor.
+            if any(ax1 <= x1 < ax2 and ay2 == y1 for ax1, ay1, ax2, ay2 in sub):
+                continue
+            pt = (x1 - cx, y1 - cy)
+            if pt not in pts:
+                pts.append(pt)
+    if not pts:
+        return [(0, 0)]
+    if (0, 0) in pts:
+        pts.remove((0, 0))
+        pts.insert(0, (0, 0))
+    return pts
+
+
+def _origins(hwnd):
+    """Client-relative (ox, oy) points to check for this window's strip."""
+    r = wintypes.RECT()
+    if not _u.GetClientRect(hwnd, ctypes.byref(r)) or r.right <= 0 or r.bottom <= 0:
+        return [(0, 0)]
+    cx, cy = _corner(hwnd)
+    return _candidate_origins((cx, cy, cx + r.right, cy + r.bottom), _monitors(), _window_rgn_rects(hwnd))
+
+
+def _cover_rects(hwnd):
+    """Screen rectangles this window occupies (respecting SetWindowRgn if set)."""
+    frame = _frame(hwnd)
+    rgn = _window_rgn_rects(hwnd)
+    if rgn is None:
+        return [frame]
+    return [r for rr in rgn if (r := _intersect(frame, rr))]
+
+
+def _readable_origins(windows):
+    """([(window, origins), ...], order): each readable window with its uncovered client-relative
+    strip origins, and the front-to-back order of all shown windows."""
     up = [w for w in windows if _shown(w.hwnd)]
     if len(up) < 2:
-        return up, [w.hwnd for w in up]
+        return [(w, _origins(w.hwnd)) for w in up], [w.hwnd for w in up]
     up = _in_front_order([w for w in up if _visible(w.hwnd)])
-    out, frames, folders = [], [], set()
+    out, covers, folders = [], [], set()
     for w in up:
-        x, y = _corner(w.hwnd)
-        covered = any(left <= x < right and top <= y < bottom for left, top, right, bottom in frames)
-        if not covered and w.folder not in folders:
-            out.append(w)
-        frames.append(_frame(w.hwnd))
+        cx, cy = _corner(w.hwnd)
+        pts = [(ox, oy) for ox, oy in _origins(w.hwnd)
+               if not any(left <= cx + ox < right and top <= cy + oy < bottom
+                          for left, top, right, bottom in covers)]
+        if pts and w.folder not in folders:
+            out.append((w, pts))
+        covers.extend(_cover_rects(w.hwnd))
         folders.add(w.folder)
     return out, [w.hwnd for w in up]
+
+
+def readable(windows):
+    """(the windows whose line can be read, the order they're in). With one window up, that's it.
+    With several, those whose strip corner no other WoW window covers; of two copies of the same
+    game, only the front one (they share the addon's folder, so only one can be answered)."""
+    items, order = _readable_origins(windows)
+    return [w for w, _ in items], order
 
 
 def grab(hwnd, w, h, x=0, y=0):
@@ -251,6 +379,7 @@ class StripReader(threading.Thread):
         self.windows, self.looked, self.barren = [], 0.0, False
         self.order = []    # the windows up at the last read, front to back
         self.last = {}     # window -> its last message
+        self.origin = {}   # window -> last (ox, oy) where a message was read
 
     def run(self):
         while not self.stop.is_set():
@@ -274,23 +403,33 @@ class StripReader(threading.Thread):
         self.barren = not self.windows   # (something has a WoW window's class but isn't WoW: no hurry)
         open_ = {w.hwnd for w in self.windows}
         self.last = {h: m for h, m in self.last.items() if h in open_}
+        self.origin = {h: o for h, o in self.origin.items() if h in open_}
         self.on_windows(self.windows)
 
     def read(self):
-        windows, order = readable(self.windows)
+        items, order = _readable_origins(self.windows)
         # Windows just changed places: the screen can still show the one that was in front for a
         # moment, and its line mustn't be taken for the other's. The line stays for a few looks.
         moved, self.order = order != self.order and max(len(order), len(self.order)) > 1, order
         if moved:
             return
-        for w in windows:
-            got = decode(grab(w.hwnd, MAXSQ * SQ, SQ), MAXSQ * SQ)
-            if not got or got == self.last.get(w.hwnd):
-                continue
-            if len(order) > 1 and readable(self.windows)[1] != order:
-                return   # (they changed places while it was read: read again at the next look)
-            self.last[w.hwnd] = got
-            try:
-                self.on_message(got[1], w)
-            except Exception as e:
-                self.log(f"message failed: {got[1]!r}: {e}")
+        for w, pts in items:
+            prev = self.origin.get(w.hwnd)
+            if prev in pts and pts[0] != prev:
+                pts = [prev] + [p for p in pts if p != prev]
+            for ox, oy in pts:
+                buf = grab(w.hwnd, MAXSQ * SQ, SQ) if (ox, oy) == (0, 0) else grab(w.hwnd, MAXSQ * SQ, SQ, ox, oy)
+                got = decode(buf, MAXSQ * SQ)
+                if not got:
+                    continue
+                self.origin[w.hwnd] = (ox, oy)
+                if got == self.last.get(w.hwnd):
+                    break
+                if len(order) > 1 and readable(self.windows)[1] != order:
+                    return   # (they changed places while it was read: read again at the next look)
+                self.last[w.hwnd] = got
+                try:
+                    self.on_message(got[1], w)
+                except Exception as e:
+                    self.log(f"message failed: {got[1]!r}: {e}")
+                break

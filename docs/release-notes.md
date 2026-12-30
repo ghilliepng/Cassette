@@ -31,3 +31,5 @@ It should print this SHA-256:
 - **Keybinds:** play/pause, next, previous, volume, mute, shuffle, like, show or hide the player, and the
   music browser. Set them in Cassette's options under Keybinds, or in WoW's own Key Bindings page.
 - **Uninstalling** offers to remove the addon from every game it was put in.
+- **Offhand dual-monitor support:** Cassette now works alongside the Offhand addon (and other
+  asymmetrical multi-monitor spans) by tracking where the game's visible area sits on screen.
