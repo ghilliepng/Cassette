@@ -199,7 +199,7 @@ function JB:RefreshOptionsStatus()
     if not s.account then text = text .. "\n" .. dim .. "Connect it for playlists, liked songs and search.|r" end
   else
     if self:MusicBeta() then text = text .. "\n" .. dim .. JB.BETA_NOTE .. "|r" end
-    text = text .. "\n" .. dim .. "Playlists, liked songs and search: Spotify only, for now.|r"
+    text = text .. "\n" .. dim .. "Playlists, liked songs and search: Spotify only.|r"
     if s.connected and not self:AppFollowsMusicApp() then
       text = text .. "\n" .. bad .. ("Update the app to use it with %s.|r"):format(self:MusicName())
     end

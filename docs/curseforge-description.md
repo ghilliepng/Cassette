@@ -25,10 +25,6 @@ Works with **WoW Forever, Retail, Classic Era, MoP Classic and TBC Anniversary**
 - **Highly customisable:** six layouts (one opens when you point at it), three themes (Classic, Modern, EllesmereUI), any accent
   colour (including your class colour), plus adjustable size and background opacity, and an equalizer in place of the cover if you like.
 
-## Planned features
-
-- **Playlists and search for YouTube Music and Apple Music:** for now, these work with Spotify only.
-
 ## You also need the Cassette app (Windows)
 
 WoW addons can't talk to your music app on their own, so Cassette comes with a small app that runs in
@@ -42,9 +38,7 @@ because Cassette is free and isn't signed with a paid certificate. Click **More 
 **Run anyway**. All of Cassette's code is public on GitHub, and each release lists a
 checksum so you can check your download is the real one.
 
-Playlists, liked songs, search and the like button are Spotify's, and need Spotify Premium. The player works with
-any account. With YouTube Music in a browser, the volume is the whole browser's, and shuffle stays
-in YouTube Music.
+Playlists, liked songs, search and the like button are Spotify's (and need Spotify Premium), because YouTube Music and the Windows Apple Music app don't let other apps browse or start playlists. The player controls work with any account. With YouTube Music in a browser, the volume is the whole browser's, and shuffle stays in YouTube Music.
 
 **Using a HUD or FPS overlay?** If an overlay (such as Razer Cortex, NVIDIA stats, MSI Afterburner/RivaTuner, or Discord) covers the top-left corner of WoW, Cassette automatically tries other screen edges and corners — or you can pick one manually under **Signal strip position** in `/cassette options`.
 
