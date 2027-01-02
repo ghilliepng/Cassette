@@ -82,9 +82,9 @@ function JB:CreateSetup()
   end, true)
   f.spotifyButton:SetPoint("TOPLEFT", f.spotifyText, "BOTTOMLEFT", 0, -8)
 
-  -- 3. Spoken
-  f.spokenMark, f.spokenText, f.spokenHead = line(f, "3. Reduce volume during NPC dialogue (Spoken)")
-  f.spokenCheck = UI.Check(f, "Reduce volume while Spoken reads NPC dialogue",
+  -- 3. Dialogue and cinematics
+  f.spokenMark, f.spokenText, f.spokenHead = line(f, "3. Reduce volume during dialogue")
+  f.spokenCheck = UI.Check(f, "Reduce volume during dialogue",
     function() return JB.db.duck end, function(v) JB.db.duck = v; JB:UpdateDuck() end)
   f.spokenCheck:SetPoint("TOPLEFT", f.spokenText, "BOTTOMLEFT", 0, -6)
 
@@ -147,10 +147,18 @@ function JB:RefreshSetup()
   end
   f.spotifyButton:SetShown(spotify and (connected or self.setupPreview) and not account and true or false)
   local spoken = self.HasSpoken and self:HasSpoken()
-  tick(f.spokenMark, spoken and self.db.duck)
-  f.spokenText:SetText(spoken and "Spoken is installed: the music turns down while it reads NPC dialogue, and back up after."
-    or "Needs the Spoken addon, which reads NPC dialogue aloud. With it, the music turns down while it reads.")
-  f.spokenCheck:SetShown(spoken and true or false)
+  local talkingHeads = self.HasTalkingHeads and self:HasTalkingHeads()
+  tick(f.spokenMark, (spoken or talkingHeads) and self.db.duck)
+  if spoken and talkingHeads then
+    f.spokenText:SetText("Turns the music down during Spoken dialogue and Talking Heads, and back up after.")
+  elseif talkingHeads then
+    f.spokenText:SetText("Turns the music down during Talking Heads (and Spoken, if installed), and back up after.")
+  elseif spoken then
+    f.spokenText:SetText("Spoken is installed: the music turns down while it reads NPC dialogue, and back up after.")
+  else
+    f.spokenText:SetText("Needs the Spoken addon, which reads NPC dialogue aloud. With it, the music turns down while it reads.")
+  end
+  f.spokenCheck:SetShown((spoken or talkingHeads) and true or false)
   tick(f.lookMark, true)
   f.lookText:SetText("Change these any time: right-click the player for its options.")
   self:LayoutSetup()

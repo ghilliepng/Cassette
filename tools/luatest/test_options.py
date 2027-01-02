@@ -63,6 +63,13 @@ steps = [
      'local n = #sent; Cassette:SetStripPosition("bottomleft"); assert(CassetteDB.stripPosition == "bottomleft"); '
      'assert(Cassette:ActiveStripPosition() == "bottomleft"); assert(#sent > n and last("H") == "H", tostring(last("H"))); '
      'Cassette:SetStripPosition("auto"); assert(CassetteDB.stripPosition == "auto")'),
+    ("dialogue and cinematics controls: one shared duck toggle + slider, one independent cutscene pause toggle",
+     'assert(CassetteOptions.duckCheck and CassetteOptions.duckLevelSlider and CassetteOptions.cinematicCheck); '
+     'assert(CassetteDB.duck == true and CassetteDB.pauseCinematic == true); '
+     'CassetteOptions.cinematicCheck.scripts.OnClick(CassetteOptions.cinematicCheck); '
+     'assert(CassetteDB.pauseCinematic == false and CassetteDB.duck == true, "cutscene toggle affected duck"); '
+     'CassetteOptions.cinematicCheck.scripts.OnClick(CassetteOptions.cinematicCheck); '
+     'assert(CassetteDB.pauseCinematic == true)'),
     ("the like button and equalizer checkboxes set their options",
      'assert(CassetteDB.showLike == true and CassetteDB.coverEq == false)'),
     ("the options window builds all its controls", 'assert(#Cassette.UI.refreshers > 20, #Cassette.UI.refreshers); Cassette.UI.RefreshAll()'),

@@ -253,6 +253,35 @@ def main():
     say(c, fw, "D 100", nonce=777)
     check("...until it ends too", c.mixer.jobs[-1] == ("set_duck", 100))
 
+    # -- cutscene pause's owner --
+    cut_calls = []
+    c.pauses.spotify = type("FakeSpot", (), {
+        "cutscene_pause": lambda self: cut_calls.append("pause"),
+        "cutscene_resume": lambda self: cut_calls.append("resume"),
+    })()
+    say(c, rw, "C 1", nonce=603)
+    check("Retail starts a cutscene: pauses music", cut_calls == ["pause"], cut_calls)
+    say(c, fw, "H", nonce=777)
+    say(c, fw, "C 0", nonce=777)
+    say(c, fw, "H", nonce=778)   # WoW Forever reloads
+    check("...nothing WoW Forever says ends Retail's cutscene pause", cut_calls == ["pause"], cut_calls)
+    say(c, fw, "C 1", nonce=778)
+    check("two games in cutscenes at once: no double-pause", cut_calls == ["pause"], cut_calls)
+    say(c, rw, "C 0", nonce=603)
+    check("...Retail ending doesn't resume while WoW Forever is still in a cutscene", cut_calls == ["pause"], cut_calls)
+    say(c, fw, "C 0", nonce=778)
+    check("...resumes once both cutscenes end", cut_calls == ["pause", "resume"], cut_calls)
+    say(c, rw, "C 1", nonce=603)
+    say(c, rw, "H", nonce=605)   # Retail reloads mid-cutscene
+    check("Retail reloading ends its cutscene pause", cut_calls[-2:] == ["pause", "resume"], cut_calls)
+    say(c, rw, "C 1", nonce=605)
+    screen[:] = [fw]
+    c.on_windows(screen)
+    check("and closing Retail ends its cutscene pause too", cut_calls[-2:] == ["pause", "resume"], cut_calls)
+    screen[:] = [fw, rw]
+    c.on_windows(screen)
+    say(c, rw, "H", nonce=603)
+
     # -- closed: nothing written, whatever happens; open again: up to date with its first message --
     screen[:] = [fw]
     c.on_windows(screen)

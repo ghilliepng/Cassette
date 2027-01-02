@@ -58,9 +58,10 @@ local DEFAULTS = {
   accentColor = { 0.12, 0.84, 0.38 },
   theme = nil,        -- "classic", "modern" or "ellesmere" (UI.lua); chosen at first login
   bgAlpha = 0.88,
-  duck = true,        -- dip the music while Spoken reads
+  duck = true,        -- dip the music during Spoken dialogue and native Talking Heads
   duckLevel = 30,     -- % of your volume during the dip
   duckHold = 2,       -- seconds of quiet before the music comes back up
+  pauseCinematic = true, -- pause music during native cinematics and movies
   setupDone = false,  -- the first-setup window has been finished once
   musicApp = "spotify", -- the app the player follows: a JB.MUSIC_APPS key
   showLike = true,    -- the heart on the player (Spotify); /tape like works either way
@@ -333,6 +334,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
     if JB.StartDuck then JB:StartDuck() end  -- Duck.lua (a new file may need a full restart)
     if JB.StartSetup then JB:StartSetup() end  -- shows the first-setup window when it's needed
   elseif event == "PLAYER_LOGOUT" then
+    if JB.OnLogout then JB:OnLogout() end
     JB:SaveCursors()
   end
 end)
@@ -392,8 +394,17 @@ SlashCmdList.CASSETTE = function(input)
       db.duck = not db.duck
     end
     JB:UpdateDuck()
-    JB:Print(db.duck and ("music dips to %d%% while Spoken reads."):format(db.duckLevel)
-      or "music no longer dips while Spoken reads.")
+    JB:Print(db.duck and ("music dips to %d%% during dialogue."):format(db.duckLevel)
+      or "music no longer dips during dialogue.")
+  elseif cmd == "cinematic" or cmd == "cinematics" or cmd == "cutscene" or cmd == "cutscenes" then
+    if arg == "on" or arg == "off" then
+      db.pauseCinematic = arg == "on"
+    else
+      db.pauseCinematic = not db.pauseCinematic
+    end
+    if JB.UpdateCutscene then JB:UpdateCutscene() end
+    JB:Print(db.pauseCinematic and "music pauses during cinematics and cutscenes."
+      or "music no longer pauses during cinematics and cutscenes.")
   elseif cmd == "debug" then
     -- what the bar's parts are doing, for troubleshooting
     local f, s = JB.widget, JB.state
@@ -422,15 +433,19 @@ SlashCmdList.CASSETTE = function(input)
       for _, key in ipairs({ "quests", "gossip", "readables", "places", "bosses", "chatter" }) do
         if JB:DipsFor(key) then parts[#parts + 1] = key end
       end
-      JB:Print(("dip while Spoken reads: %s (%d%%)%s; for %s; Spoken %s"):format(db.duck and "on" or "off",
-        db.duckLevel, JB.ducked and ", dipped now" or "", table.concat(parts, ", "),
-        JB:HasSpoken() and "found" or "not loaded"))
+      local th = JB.HasTalkingHeads and JB:HasTalkingHeads() and ", Talking Heads available" or ""
+      JB:Print(("dip during dialogue: %s (%d%%)%s; Spoken %s (for %s)%s"):format(db.duck and "on" or "off",
+        db.duckLevel, JB.ducked and ", dipped now" or "",
+        JB:HasSpoken() and "found" or "not loaded", table.concat(parts, ", "), th))
+      JB:Print(("pause during cinematics: %s%s"):format(db.pauseCinematic and "on" or "off",
+        JB.cinematicPaused and ", paused now" or ""))
     end
   else
     JB:Print("/tape options  |  /tape setup  (/tape setup new: as a new player sees it)  |  /tape  show or hide  |  /tape reset  |  /tape status")
     JB:Print("/tape keybinds  set keys for play, next, volume and the rest")
     JB:Print("/tape like  |  /tape unlike  save the song playing to your Spotify Liked Songs, or take it out")
-    JB:Print("/tape duck  dip on or off  |  /tape duck 30  how low the music goes (% of your volume)")
+    JB:Print("/tape duck  dialogue dip on or off  |  /tape duck 30  how low the music goes (% of your volume)")
     JB:Print("/tape duck chatter on  which of Spoken's parts dip it (quests, gossip, readables, places, bosses, chatter)")
+    JB:Print("/tape cinematic  pause during cinematics/cutscenes on or off")
   end
 end

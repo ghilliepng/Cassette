@@ -196,8 +196,10 @@ function JB:ApplyRecord(v)
       self:SendLook()
     end
   end
+  local wasConnected = s.connected
   s.connected, s.everConnected, s.waitingSince, s.probeSince, s.disconnectedAt = true, true, nil, nil, nil
   if self.NoteStripGood then self:NoteStripGood() end
+  if not wasConnected and self.OnCompanionReconnected then self:OnCompanionReconnected() end
   if self.db.autoShow and s.playing and s.available then   -- hidden at login: music brings it up
     self.db.shown, self.db.autoShow = true, false
   end

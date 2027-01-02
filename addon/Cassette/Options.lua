@@ -3,8 +3,9 @@
 --   Look     theme (Classic, Modern, EllesmereUI), accent colour; the font follows
 --            EllesmereUI's, or the game's
 --   Player   style, size, background, like button, equalizer, lock, show
---   Spoken   dip the music while Spoken reads: on/off, how low, how soon back, for which parts
---   Spotify  companion and account status, set up on PC, first-time setup
+--   Dialogue  dip during Spoken dialogue and Talking Heads (shared on/off + volume), plus
+--             an independent pause during cinematics/cutscenes toggle
+--   Spotify   companion and account status, set up on PC, first-time setup
 
 local _, JB = ...
 
@@ -130,31 +131,46 @@ function JB:CreateOptions()
   keys:SetPoint("LEFT", reset, "RIGHT", 8, 0)
   f.keybindsButton = keys
 
-  -- right: Spoken and the music app
+  -- right: dialogue, cinematics and the music app
   local R = column(f, 16 + COL + 48)
-  R.add(UI.Heading(f, "NPC dialogue (Spoken)"), 16, 6)
+  R.add(UI.Heading(f, "Dialogue and cinematics"), 16, 4)
   local spokenNote = R.add(UI.Text(f, 11, "dim"), 14, 4)
+  f.dialogueNote = spokenNote
   table.insert(UI.refreshers, function()
-    spokenNote:SetText(JB.HasSpoken and JB:HasSpoken() and "Spoken is installed." or "Spoken isn't installed: these wait for it.")
+    local hasSpoken = JB.HasSpoken and JB:HasSpoken()
+    local hasTH = JB.HasTalkingHeads and JB:HasTalkingHeads()
+    if hasSpoken and hasTH then
+      spokenNote:SetText("Affects Spoken dialogue and Talking Heads.")
+    elseif hasTH then
+      spokenNote:SetText("Talking Heads (and Spoken, if installed).")
+    elseif hasSpoken then
+      spokenNote:SetText("Spoken is installed.")
+    else
+      spokenNote:SetText("Spoken isn't installed: waits for it.")
+    end
   end)
-  R.add(UI.Check(f, "Reduce volume during NPC dialogue", function() return db.duck end,
-    function(v) db.duck = v; JB:UpdateDuck() end), 18, 8)
-  R.add(UI.Slider(f, "How low", 0, 90, 5, function(v) return ("%d%% of your volume"):format(v) end,
+  f.duckCheck = R.add(UI.Check(f, "Reduce volume during dialogue", function() return db.duck end,
+    function(v) db.duck = v; JB:UpdateDuck() end), 18, 6)
+  f.duckLevelSlider = R.add(UI.Slider(f, "How low", 0, 90, 5, function(v) return ("%d%% of your volume"):format(v) end,
     function() return db.duckLevel end,
-    function(v) JB:SetDuckLevel(v) end))
-  R.add(UI.Slider(f, "Back up after quiet for", 1, 5, 0.5, function(v) return ("%.1f s"):format(v) end,
+    function(v) JB:SetDuckLevel(v) end), nil, 6)
+  f.duckHoldSlider = R.add(UI.Slider(f, "Back up after quiet for", 1, 5, 0.5, function(v) return ("%.1f s"):format(v) end,
     function() return db.duckHold end,
-    function(v) db.duckHold = v end), nil, 6)
-  R.add(UI.Text(f, 11.5), 14, 4):SetText("Reduce it for:")
+    function(v) db.duckHold = v end), nil, 4)
+  R.add(UI.Text(f, 11.5), 14, 3):SetText("Spoken sources:")
   for _, p in ipairs(PARTS) do
     R.add(UI.Check(f, p[2], function() return JB:DipsFor(p[1]) end, function(v)
       db.duckSources = db.duckSources or {}
       db.duckSources[p[1]] = v
       JB:UpdateDuck()
-    end), 18, 2)
+    end), 18, 1)
   end
+  R.y = R.y - 4
+  f.cinematicCheck = R.add(UI.Check(f, "Pause during cinematics and cutscenes",
+    function() return db.pauseCinematic end,
+    function(v) db.pauseCinematic = v; if JB.UpdateCutscene then JB:UpdateCutscene() end end), 18, 6)
 
-  R.y = R.y - 8
+  R.y = R.y - 4
   R.add(UI.Heading(f, "Music app"), 16, 6)
   R.add(JB:MusicChoice(f, COL), nil, 8)
   f.stripChoice = R.add(JB:StripChoice(f, COL), nil, 10)
