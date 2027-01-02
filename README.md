@@ -7,8 +7,8 @@
 **Control your music from inside World of Warcraft:** Spotify, or YouTube Music and Apple Music in beta. A
 compact player with the song that's playing, its cover, a live progress bar you can click to jump around the song, and the controls,
 right in your UI. It can also turn
-your music down while the [Spoken](https://www.curseforge.com/wow/addons/spoken) addon reads
-NPC dialogue.
+your music down during WoW's native Talking Heads and [Spoken](https://www.curseforge.com/wow/addons/spoken)
+NPC dialogue, and pause it during cinematics and cutscenes.
 
 Works with **WoW Forever, Retail, Classic Era, MoP Classic and TBC Anniversary**. Windows only.
 
@@ -25,8 +25,11 @@ Works with **WoW Forever, Retail, Classic Era, MoP Classic and TBC Anniversary**
   [Music apps](#music-apps).
 - **The browser** (the ☰ button, Spotify only): your playlists, playlists you've saved, liked songs, and search
   for songs, albums and artists. Lists scroll; the song that's playing shows in your accent colour.
-- **Quieter during dialogue:** with Spoken installed, Spotify turns down while it reads to you, and
-  stays down until it's finished, even if you walk away.
+- **Quieter during dialogue:** turns your music down during WoW's native Talking Heads (Retail) and
+  while Spoken reads NPC dialogue, and brings it back up when they finish, even if you walk away.
+- **Pauses during cinematics & cutscenes:** pauses your music (Spotify, YouTube Music, or Apple
+  Music) during in-engine cinematics and pre-rendered movies, and resumes when they finish or are
+  skipped — without restarting if you were already paused or changed playback yourself.
 - **Keybinds:** play/pause, next, previous, volume, mute, shuffle, like, show or hide the player, and
   the music browser. Set them in Cassette's options under **Keybinds**, or in WoW's own Key Bindings
   page.
@@ -160,6 +163,7 @@ you anywhere.
 | `/cassette like`, `/cassette unlike` | save the song that's playing to your Liked Songs, or take it out (Spotify) |
 | `/cassette update` | install a new version of the app, when there is one |
 | `/cassette duck 30` | how low the music goes during dialogue (% of your volume) |
+| `/cassette cinematic [on\|off]` | pause music during cinematics and cutscenes |
 | `/cassette status` | connection details, for troubleshooting |
 
 ## Building from source
