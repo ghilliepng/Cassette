@@ -48,9 +48,15 @@ assert all(tuple(size_of(v)) == tga.number_size(v) for v in range(4096)), "numbe
 print("OK   the addon and the companion agree on all 4096 number sizes")
 
 steps = [
-    ("nothing from the companion yet: it keeps asking", 'wait(10); assert(not Cassette.state.connected); assert(count("H") >= 2, count("H"))'),
-    ("first song arrives", 'record(1, 1, 200, 10, PLAYING); mail(Cassette.mailCursor, 5000, 1); wait(5); '
-                           'assert(Cassette.state.connected and Cassette.state.art == 1 and Cassette.state.playing)'),
+    ("nothing from the companion yet: it keeps asking and rotates strip position in auto mode",
+     'assert(Cassette:StripPosition() == "auto" and Cassette:ActiveStripPosition() == "topleft"); '
+     'wait(10); assert(not Cassette.state.connected); assert(count("H") >= 3, count("H")); '
+     'assert(Cassette:ActiveStripPosition() == "bottomright", Cassette:ActiveStripPosition()); '
+     'assert(logHas("strip position -> bottomleft (auto fallback)") == 1)'),
+    ("first song arrives and saves stripLastGood",
+     'record(1, 1, 200, 10, PLAYING); mail(Cassette.mailCursor, 5000, 1); wait(5); '
+     'assert(Cassette.state.connected and Cassette.state.art == 1 and Cassette.state.playing); '
+     'assert(CassetteDB.stripLastGood == "bottomright", tostring(CassetteDB.stripLastGood))'),
     ("art shows", 'assert(Cassette.widget.shownArt == 1)'),
     ("ten quiet minutes with songs changing: no check-ins at all",
      'local before = count("H"); for i = 2, 4 do wait(150); record(i, i, 200, 0, PLAYING); mail(Cassette.mailCursor, 5000, i) end; '
@@ -67,11 +73,17 @@ steps = [
     ("a leftover from another session is ignored, and only checked once",
      'record(9, 9, 100, 0, PLAYING, 0, Cassette.nonce + 1); mail(Cassette.mailCursor, 5000, 9); wait(30); '
      'assert(Cassette.state.art == 5); assert(logHas("record 9 is from another session") == 1)'),
-    ("a missed answer: a quiet check-in, still showing the song",
-     'local before = count("H"); Cassette:Command("N"); wait(10); assert(Cassette.state.connected); '
-     'assert(count("H") == before + 1, count("H") - before)'),
-    ("no answer to that either: now it says so", 'wait(9); assert(not Cassette.state.connected)'),
-    ("back in touch", 'record(10, 6, 150, 0, PLAYING); mail(Cassette.mailCursor, 5000, 10); wait(6); assert(Cassette.state.connected)'),
+    ("a missed answer: a quiet check-in, still showing the song (does not flap position yet)",
+     'local before, posBefore = count("H"), Cassette:ActiveStripPosition(); Cassette:Command("N"); wait(10); '
+     'assert(Cassette.state.connected); assert(count("H") == before + 1, count("H") - before); '
+     'assert(Cassette:ActiveStripPosition() == posBefore, Cassette:ActiveStripPosition())'),
+    ("no answer to that either: now it says so and cycles to the next edge/corner",
+     'local posBefore = Cassette:ActiveStripPosition(); wait(9); assert(not Cassette.state.connected); '
+     'assert(Cassette:ActiveStripPosition() ~= posBefore, "did not cycle after probe timeout"); '
+     'assert(Cassette:ActiveStripPosition() == "topright", Cassette:ActiveStripPosition())'),
+    ("back in touch: saves the new working position to stripLastGood",
+     'record(10, 6, 150, 0, PLAYING); mail(Cassette.mailCursor, 5000, 10); wait(6); '
+     'assert(Cassette.state.connected and CassetteDB.stripLastGood == "topright", tostring(CassetteDB.stripLastGood))'),
     # -- the browser --
     ("the note button opens the browser and asks for playlists",
      'Cassette.widget.list.scripts.OnClick(); assert(Cassette.browser.shown); assert(last() == "BR P", last())'),
@@ -145,6 +157,14 @@ steps = [
      'assert(math.abs(sl.tex.h - pic.size[2] / 1.5) < 0.01, "picture height"); '
      'Cassette.PPU100 = old; Cassette:LayoutList()'),
     ("Escape closes it", 'local found = false; for _, n in ipairs(UISpecialFrames) do found = found or n == "CassetteBrowser" end; assert(found)'),
+    ("manual strip position never auto-rotates on disconnect, and auto resumes from stripLastGood",
+     'Cassette:SetStripPosition("topcenter"); assert(Cassette:ActiveStripPosition() == "topcenter"); '
+     'Cassette:Command("N"); wait(25); assert(not Cassette.state.connected); '
+     'assert(Cassette:ActiveStripPosition() == "topcenter", Cassette:ActiveStripPosition()); '
+     'record(21, 6, 150, 0, PLAYING); mail(Cassette.mailCursor, 5000, 21); wait(6); '
+     'assert(Cassette.state.connected and CassetteDB.stripLastGood == "topcenter"); '
+     'Cassette:SetStripPosition("auto"); assert(Cassette:ActiveStripPosition() == "topcenter"); '
+     'record(22, 6, 150, 0, PLAYING); mail(Cassette.mailCursor, 5000, 22); wait(6); assert(Cassette.state.connected)'),
     ("status shows read statistics", 'SlashCmdList.CASSETTE("status")'),
     ("the log is saved at logout", '_mock_fire("PLAYER_LOGOUT"); assert(#CassetteDB.debug > 3 and CassetteDB.cursors.view >= 5)'),
 ]

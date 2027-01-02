@@ -23,6 +23,42 @@ local strip, pixels, unit, seq, shownCount = nil, {}, 1, 0, 0
 local queue, showing, gen = {}, false, 0
 local offhandHooked = false
 
+-- Supported strip positions in auto-fallback order (bottom-left is tried second since top
+-- corners are most often covered by HUD/FPS overlays).
+JB.STRIP_POSITIONS = {
+  { "topleft",      "Top-left" },
+  { "bottomleft",   "Bottom-left" },
+  { "bottomright",  "Bottom-right" },
+  { "topright",     "Top-right" },
+  { "topcenter",    "Top-center" },
+  { "bottomcenter", "Bottom-center" },
+}
+local POS_INDEX = {}
+for i, p in ipairs(JB.STRIP_POSITIONS) do POS_INDEX[p[1]] = i end
+local autoPos = nil   -- active concrete position while db.stripPosition == "auto"
+
+function JB:StripPosition()
+  local pos = self.db and self.db.stripPosition
+  if pos == "auto" or (pos and POS_INDEX[pos]) then return pos end
+  return "auto"
+end
+
+function JB:ActiveStripPosition()
+  local pos = self:StripPosition()
+  if pos ~= "auto" then return pos end
+  if not self.db then return "topleft" end
+  if not autoPos or not POS_INDEX[autoPos] then
+    local last = self.db.stripLastGood
+    autoPos = (last and POS_INDEX[last]) and last or "topleft"
+  end
+  return autoPos
+end
+
+function JB:NoteStripGood()
+  if not self.db then return end
+  self.db.stripLastGood = self:ActiveStripPosition()
+end
+
 local function offhandAPI()
   local oh = _G.Offhand
   if type(oh) == "table" and type(oh.API) == "table" then return oh.API end
@@ -36,41 +72,76 @@ local function coversTopLeft(x, y, w, h, ph, needW)
     and y < ph and y + h >= ph
 end
 
--- True window height in physical pixels and the top-down client pixel origin (ox, oy) for the
--- strip. Normally (0, 0). When Offhand spans WoW across asymmetrical monitors, (0, 0) can fall
--- in unmonitored void or a SetWindowRgn cutout (and Classic clients may report stale
--- GetPhysicalScreenSize() after an external resize), so move the strip to Mainhand's top-left
--- whenever (0, 0) isn't covered by a visible Offhand region.
+local function toTopDownRect(x, y, w, h, pw, ph)
+  if type(x) ~= "number" or type(y) ~= "number" or type(w) ~= "number" or type(h) ~= "number" then
+    return nil
+  end
+  if w <= 0 or h <= 0 then return nil end
+  local rx = math.floor(x + 0.5)
+  local ry = math.floor(ph - (y + h) + 0.5)
+  local rw = math.floor(w + 0.5)
+  local rh = math.floor(h + 0.5)
+  if rx < 0 or ry < 0 or rw <= 0 or rh <= 0 then return nil end
+  if pw and rx + rw > pw then rw = pw - rx end
+  if ry + rh > ph then rh = ph - ry end
+  if rw <= 0 or rh <= 0 then return nil end
+  return rx, ry, rw, rh
+end
+
+-- True window height in physical pixels and the active visible rectangle (rx, ry, rw, rh) in
+-- top-down physical client pixels. Normally (0, 0, pw, ph). When Offhand spans WoW across
+-- asymmetrical monitors, (0, 0) can fall in unmonitored void or a SetWindowRgn cutout (and
+-- Classic clients may report stale GetPhysicalScreenSize() after an external resize), so pick
+-- the visible Offhand region covering (0, 0), or Mainhand's rect when (0, 0) isn't covered,
+-- keeping all 6 edge/corner presets inside a visible monitor region.
 local function screenMetrics()
-  local _, physH = GetPhysicalScreenSize()
+  local physW, physH = GetPhysicalScreenSize()
   local h = (physH and physH > 0) and physH or 768
+  local w = (physW and physW > 0) and physW or 0
   local api = offhandAPI()
-  if not api or type(api.GetViewportMetrics) ~= "function" then return h, 0, 0 end
+  if not api or type(api.GetViewportMetrics) ~= "function" then return h, 0, 0, w, h end
   local ok, m = pcall(api.GetViewportMetrics)
-  if not ok or type(m) ~= "table" or not m.isSpanned then return h, 0, 0 end
+  if not ok or type(m) ~= "table" or not m.isSpanned then return h, 0, 0, w, h end
   local ph = (type(m.physicalHeight) == "number" and m.physicalHeight > 0) and m.physicalHeight or h
-  local pw = (type(m.physicalWidth) == "number" and m.physicalWidth > 0) and m.physicalWidth or nil
+  local pw = (type(m.physicalWidth) == "number" and m.physicalWidth > 0) and m.physicalWidth or (w > 0 and w or nil)
   local needW = pw and math.min(MAXSQ, pw) or MAXSQ
-  if coversTopLeft(m.gamePixelLeft, m.gamePixelBottom, m.gamePixelWidth, m.gamePixelHeight, ph, needW)
-    or coversTopLeft(m.workspacePixelLeft, m.workspacePixelBottom, m.workspacePixelWidth, m.workspacePixelHeight, ph, needW) then
-    return ph, 0, 0
+  if coversTopLeft(m.gamePixelLeft, m.gamePixelBottom, m.gamePixelWidth, m.gamePixelHeight, ph, needW) then
+    local rx, ry, rw, rh = toTopDownRect(m.gamePixelLeft, m.gamePixelBottom, m.gamePixelWidth, m.gamePixelHeight, pw, ph)
+    if rx then return ph, rx, ry, rw, rh end
+  end
+  if coversTopLeft(m.workspacePixelLeft, m.workspacePixelBottom, m.workspacePixelWidth, m.workspacePixelHeight, ph, needW) then
+    local rx, ry, rw, rh = toTopDownRect(m.workspacePixelLeft, m.workspacePixelBottom, m.workspacePixelWidth, m.workspacePixelHeight, pw, ph)
+    if rx then return ph, rx, ry, rw, rh end
   end
   if type(m.workspaceRegions) == "table" then
     for _, r in ipairs(m.workspaceRegions) do
-      if type(r) == "table" and coversTopLeft(r.pixelX or r.pixelLeft, r.pixelY or r.pixelBottom, r.pixelWidth, r.pixelHeight, ph, needW) then
-        return ph, 0, 0
+      if type(r) == "table" then
+        local x, y = r.pixelX or r.pixelLeft, r.pixelY or r.pixelBottom
+        if coversTopLeft(x, y, r.pixelWidth, r.pixelHeight, ph, needW) then
+          local rx, ry, rw, rh = toTopDownRect(x, y, r.pixelWidth, r.pixelHeight, pw, ph)
+          if rx then return ph, rx, ry, rw, rh end
+        end
       end
     end
   end
-  local gx, gy, gw, gh = m.gamePixelLeft, m.gamePixelBottom, m.gamePixelWidth, m.gamePixelHeight
-  if type(gx) == "number" and type(gy) == "number" and type(gw) == "number" and type(gh) == "number" and gw > 0 and gh > 0 then
-    local ox = math.floor(gx + 0.5)
-    local oy = math.floor(ph - (gy + gh) + 0.5)
-    if ox >= 0 and oy >= 0 and (not pw or ox < pw) and oy < ph then
-      return ph, ox, oy
-    end
+  local rx, ry, rw, rh = toTopDownRect(m.gamePixelLeft, m.gamePixelBottom, m.gamePixelWidth, m.gamePixelHeight, pw, ph)
+  if rx then return ph, rx, ry, rw, rh end
+  return ph, 0, 0, pw or 0, ph
+end
+
+-- Exact physical top-down client origin (ox, oy) for a preset within (rx, ry, rw, rh).
+-- Independent of message length so the companion grabs MAXSQ pixels starting at (ox, oy).
+local function stripOrigin(pos, rx, ry, rw, rh)
+  local bottom = (pos == "bottomleft" or pos == "bottomright" or pos == "bottomcenter")
+  local oy = bottom and (ry + math.max(1, rh) - 1) or ry
+  if not rw or rw <= 0 then return rx, oy end
+  local stripW = math.min(MAXSQ, rw)
+  if pos == "topright" or pos == "bottomright" then
+    return rx + rw - stripW, oy
+  elseif pos == "topcenter" or pos == "bottomcenter" then
+    return rx + math.floor((rw - stripW) / 2), oy
   end
-  return ph, 0, 0
+  return rx, oy
 end
 
 local function place()
@@ -83,7 +154,8 @@ local function place()
     end
   end
   if not strip then return end
-  local h, ox, oy = screenMetrics()
+  local h, rx, ry, rw, rh = screenMetrics()
+  local ox, oy = stripOrigin(JB:ActiveStripPosition(), rx, ry, rw, rh)
   unit = 768 / h   -- one screen pixel, in the strip's units
   strip:ClearAllPoints()
   strip:SetPoint("TOPLEFT", nil, "TOPLEFT", ox * unit, -oy * unit)
@@ -95,6 +167,29 @@ local function place()
   if shownCount > 0 then strip:SetSize(shownCount * unit, unit) end
 end
 JB.PlaceStrip = place
+
+function JB:SetStripPosition(pos)
+  if pos ~= "auto" and not POS_INDEX[pos] then return end
+  if self.db then self.db.stripPosition = pos end
+  if pos == "auto" then
+    local last = self.db and self.db.stripLastGood
+    autoPos = (last and POS_INDEX[last]) and last or "topleft"
+  end
+  place()
+  if self.Log then self:Log("strip position set to %s (active: %s)", pos, self:ActiveStripPosition()) end
+  if self.Send then self:Send("H") end
+  if self.PollFast then self:PollFast(4) end
+end
+
+function JB:CycleStripPosition()
+  if self:StripPosition() ~= "auto" then return nil end
+  local cur = self:ActiveStripPosition()
+  local nextIdx = (POS_INDEX[cur] % #self.STRIP_POSITIONS) + 1
+  autoPos = self.STRIP_POSITIONS[nextIdx][1]
+  place()
+  if self.Log then self:Log("strip position -> %s (auto fallback)", autoPos) end
+  return autoPos
+end
 
 local function draw(data)
   if not strip then

@@ -129,7 +129,8 @@ function JB:RefreshSetup()
   else
     local needed = self:AppNeeded()
     f.companionText:SetText("A small program that talks to your music app for the game. Get it here, start it, then "
-      .. "type /reload (if it's running already, give it a moment):" .. (needed and ("\n" .. needed) or ""))
+      .. "type /reload (if it's running already, give it a moment — if an overlay covers the corner, Cassette tries "
+      .. "other edges or you can pick one in Options):" .. (needed and ("\n" .. needed) or ""))
     f.url:Show()
   end
   local spotify = self:IsSpotify()

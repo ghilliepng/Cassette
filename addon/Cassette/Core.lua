@@ -69,6 +69,8 @@ local DEFAULTS = {
   autoShow = false,   -- (this game session: hidden by hideIdle, so music playing brings it up)
   minimapIcon = true, -- the minimap icon (left-click: the player; right-click: the options)
   minimapAngle = 200, -- where it sits round the minimap, in degrees (when Cassette draws it)
+  stripPosition = "auto", -- "auto" or one of JB.STRIP_POSITIONS (Strip.lua)
+  stripLastGood = nil,    -- last position where the companion answered (used by "auto")
   newsSeen = nil,     -- the last "What's new" window shown (Setup.lua)
   appOffered = nil,   -- the last new app version the update window offered (Setup.lua)
 }

@@ -46,4 +46,6 @@ Playlists, liked songs, search and the like button are Spotify's, and need Spoti
 any account. With YouTube Music in a browser, the volume is the whole browser's, and shuffle stays
 in YouTube Music.
 
+**Using a HUD or FPS overlay?** If an overlay (such as Razer Cortex, NVIDIA stats, MSI Afterburner/RivaTuner, or Discord) covers the top-left corner of WoW, Cassette automatically tries other screen edges and corners — or you can pick one manually under **Signal strip position** in `/cassette options`.
+
 Right-click the player, or type `/cassette options`, for settings. Not affiliated with Spotify, Google, Apple or Blizzard.

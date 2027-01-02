@@ -177,5 +177,107 @@ Cassette:Send("H", nil)
 x, y = anchor_xy()
 check("Offhand erroring GetViewportMetrics: falls back cleanly to (0, 0) and 1440",
       approx(x, 0) and approx(y, 0) and approx(pixel_unit(), 768 / 1440))
+lua.execute("_mock_update(0.3); Offhand = nil")
+
+
+# -- 6 edge/corner presets: exact Lua/Python pixel agreement & end-to-end decode --
+PRESETS = ["topleft", "bottomleft", "bottomright", "topright", "topcenter", "bottomcenter"]
+
+
+def physical_origin():
+    u = pixel_unit()
+    ax, ay = anchor_xy()
+    return round(ax / u), round(-ay / u)
+
+
+for pw, ph in [(2560, 1440), (1920, 1080)]:
+    lua.execute(f'function GetPhysicalScreenSize() return {pw}, {ph} end')
+    py_pts = strip_mod._candidate_origins((0, 0, pw, ph), [(0, 0, pw, ph)], None)
+    for idx, pos in enumerate(PRESETS):
+        lua.execute(f'Cassette:SetStripPosition({pos!r})')
+        ox, oy = physical_origin()
+        buf, w = screen()
+        got = strip_mod.decode(buf, w)
+        decoded_short = got and got[1][14:].decode("utf-8") == "H"
+        lua.execute("_mock_update(0.3)")
+        # Long command must keep the exact same physical origin (independent of message length)
+        lua.execute('Cassette:Send("FD", "linkin park")')
+        ox2, oy2 = physical_origin()
+        buf2, w2 = screen()
+        got2 = strip_mod.decode(buf2, w2)
+        decoded_long = got2 and got2[1][14:].decode("utf-8") == "FD linkin park"
+        lua.execute("_mock_update(0.3)")
+        check(f"{pw}x{ph} preset {pos}: Lua ({ox}, {oy}) == Python {py_pts[idx]} and decodes short + long",
+              (ox, oy) == py_pts[idx] and (ox2, oy2) == (ox, oy) and decoded_short and decoded_long)
+
+# Nil / zero physW handled safely without errors
+lua.execute('function GetPhysicalScreenSize() return nil, 1440 end; Cassette:SetStripPosition("bottomright")')
+ox, oy = physical_origin()
+check("nil GetPhysicalScreenSize width handled safely (falls back to x=0, y=1439)",
+      (ox, oy) == (0, 1439))
+lua.execute("_mock_update(0.3); function GetPhysicalScreenSize() return 2560, 1440 end")
+
+# Offhand spanned geometries: all 6 presets match Python _candidate_origins and never land in void
+OFFHAND_CASES = [
+    (
+        "Offhand equal-height dual monitor",
+        """{
+          isSpanned = true, physicalWidth = 3840, physicalHeight = 1080,
+          workspacePixelLeft = 0, workspacePixelBottom = 0, workspacePixelWidth = 1920, workspacePixelHeight = 1080,
+          gamePixelLeft = 1920, gamePixelBottom = 0, gamePixelWidth = 1920, gamePixelHeight = 1080,
+        }""",
+        (0, 0, 3840, 1080),
+        [(0, 0, 1920, 1080), (1920, 0, 3840, 1080)],
+        [(0, 0, 3840, 1080)],
+    ),
+    (
+        "Offhand shorter left + taller right",
+        """{
+          isSpanned = true, physicalWidth = 4480, physicalHeight = 1440,
+          workspacePixelLeft = 0, workspacePixelBottom = 0, workspacePixelWidth = 1920, workspacePixelHeight = 1080,
+          gamePixelLeft = 1920, gamePixelBottom = 0, gamePixelWidth = 2560, gamePixelHeight = 1440,
+        }""",
+        (0, 0, 4480, 1440),
+        [(0, 360, 1920, 1440), (1920, 0, 4480, 1440)],
+        [(1920, 0, 4480, 360), (0, 360, 4480, 1440)],
+    ),
+    (
+        "Offhand taller portrait left + shorter right",
+        """{
+          isSpanned = true, physicalWidth = 3640, physicalHeight = 1920,
+          workspacePixelLeft = 0, workspacePixelBottom = 0, workspacePixelWidth = 1080, workspacePixelHeight = 1920,
+          gamePixelLeft = 1080, gamePixelBottom = 0, gamePixelWidth = 2560, gamePixelHeight = 1440,
+        }""",
+        (0, 0, 3640, 1920),
+        [(0, 0, 1080, 1920), (1080, 480, 3640, 1920)],
+        [(0, 0, 1080, 480), (0, 480, 3640, 1920)],
+    ),
+    (
+        "Offhand stacked span (stale GetPhysicalScreenSize)",
+        """{
+          isSpanned = true, physicalWidth = 2560, physicalHeight = 2520,
+          workspacePixelLeft = 320, workspacePixelBottom = 1440, workspacePixelWidth = 1920, workspacePixelHeight = 1080,
+          gamePixelLeft = 0, gamePixelBottom = 0, gamePixelWidth = 2560, gamePixelHeight = 1440,
+        }""",
+        (0, 0, 2560, 2520),
+        [(320, 0, 2240, 1080), (0, 1080, 2560, 2520)],
+        [(320, 0, 2240, 1080), (0, 1080, 2560, 2520)],
+    ),
+]
+
+for label, metrics_lua, client, monitors, rgn in OFFHAND_CASES:
+    py_pts = set(strip_mod._candidate_origins(client, monitors, rgn))
+    lua.execute(f'''
+    _OFFHAND_METRICS = {metrics_lua}
+    Offhand = {{ API = {{ GetViewportMetrics = function() return _OFFHAND_METRICS end }} }}
+    ''')
+    got_pts = []
+    for pos in PRESETS:
+        lua.execute(f'Cassette:SetStripPosition({pos!r}); _mock_update(0.3)')
+        got_pts.append(physical_origin())
+    check(f"{label}: all 6 Lua presets are in Python candidate origins ({got_pts})",
+          len(set(got_pts)) == 6 and set(got_pts).issubset(py_pts))
+
+lua.execute('Offhand = nil; Cassette:SetStripPosition("auto"); _mock_update(0.3)')
 
 sys.exit(1 if failed else 0)
