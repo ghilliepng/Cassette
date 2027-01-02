@@ -35,7 +35,7 @@ import updates   # noqa: E402
 import web       # noqa: E402
 import wowfind   # noqa: E402
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA", HERE), "Cassette")
 OLD_NAME = "Jukebox"  # the working name before release: its data and autostart are carried over
 CONFIG_PATH = os.path.join(DATA_DIR, "config.json")

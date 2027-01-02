@@ -9,7 +9,7 @@
 local ADDON, JB = ...
 _G.Cassette = JB
 
-JB.version = "0.4.0"
+JB.version = "0.4.1"
 JB.MEDIA = "Interface\\AddOns\\Cassette\\Media\\"
 JB.startTime = GetTime()
 

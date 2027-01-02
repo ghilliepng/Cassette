@@ -25,11 +25,10 @@ It should print this SHA-256:
 
 ### What's new
 
-- **Every WoW version:** Cassette now works with Retail, Classic Era, MoP Classic and TBC Anniversary as
-  well as WoW Forever. One app looks after them all, even two open at once. It puts the addon in each
-  one you have installed; delete it from a game and it stays out.
-- **Keybinds:** play/pause, next, previous, volume, mute, shuffle, like, show or hide the player, and the
-  music browser. Set them in Cassette's options under Keybinds, or in WoW's own Key Bindings page.
-- **Uninstalling** offers to remove the addon from every game it was put in.
-- **Offhand dual-monitor support:** Cassette now works alongside the Offhand addon (and other
-  asymmetrical multi-monitor spans) by tracking where the game's visible area sits on screen.
+- **HUD & FPS overlay fallback:** If an overlay (such as Razer Cortex, NVIDIA stats, MSI
+  Afterburner/RivaTuner, or Discord) covers the top-left corner of WoW, Cassette now automatically
+  moves its signal strip to another screen edge or corner until it gets through. You can also pick
+  any of the six edges/corners manually under **Signal strip position** in `/cassette options`.
+- **Docs & wording:** Clarified in the setup, options, and descriptions that playlists, liked songs,
+  and search are Spotify-only because YouTube Music and the Windows Apple Music app don't let other
+  apps browse or start playlists.
