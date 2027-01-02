@@ -129,7 +129,8 @@ function JB:RefreshSetup()
   else
     local needed = self:AppNeeded()
     f.companionText:SetText("A small program that talks to your music app for the game. Get it here, start it, then "
-      .. "type /reload (if it's running already, give it a moment):" .. (needed and ("\n" .. needed) or ""))
+      .. "type /reload (if it's running already, give it a moment — if an overlay covers the corner, Cassette tries "
+      .. "other edges or you can pick one in Options):" .. (needed and ("\n" .. needed) or ""))
     f.url:Show()
   end
   local spotify = self:IsSpotify()
@@ -140,9 +141,9 @@ function JB:RefreshSetup()
       .. "connect it (Spotify allows this with Premium):")
   elseif self:MusicApp() == "youtube" then
     f.spotifyText:SetText(JB.BETA_NOTE .. " Play it in your browser, in YouTube Music's installed app or in a YouTube Music "
-      .. "desktop app. In a browser, the volume is the whole browser's. Playlists and search are Spotify's only, for now.")
+      .. "desktop app. In a browser, the volume is the whole browser's. Playlists and search are Spotify's only.")
   else
-    f.spotifyText:SetText(JB.BETA_NOTE .. " Play it in the Apple Music app (or iTunes). Playlists and search are Spotify's only, for now.")
+    f.spotifyText:SetText(JB.BETA_NOTE .. " Play it in the Apple Music app (or iTunes). Playlists and search are Spotify's only.")
   end
   f.spotifyButton:SetShown(spotify and (connected or self.setupPreview) and not account and true or false)
   local spoken = self.HasSpoken and self:HasSpoken()

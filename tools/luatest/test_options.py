@@ -57,6 +57,12 @@ steps = [
     ("right-click opens the options", 'Cassette.widget.scripts.OnMouseUp(Cassette.widget, "RightButton"); assert(CassetteOptions and CassetteOptions.shown)'),
     ("the left column fits in the window (the last button above the bottom edge)",
      'local y = resetButton.anchor[5]; assert(y - 22 > -CassetteOptions.h + 8, "reset button at " .. y .. ", window " .. CassetteOptions.h)'),
+    ("Signal strip position choice exists in options, fits inside the window, and repositions + pings immediately",
+     'local sc = CassetteOptions.stripChoice; assert(sc and sc.label.text == "Signal strip position", "missing stripChoice"); '
+     'assert(sc.anchor[5] - sc.h > -CassetteOptions.h + 100, "stripChoice too low: " .. tostring(sc.anchor[5] - sc.h)); '
+     'local n = #sent; Cassette:SetStripPosition("bottomleft"); assert(CassetteDB.stripPosition == "bottomleft"); '
+     'assert(Cassette:ActiveStripPosition() == "bottomleft"); assert(#sent > n and last("H") == "H", tostring(last("H"))); '
+     'Cassette:SetStripPosition("auto"); assert(CassetteDB.stripPosition == "auto")'),
     ("the like button and equalizer checkboxes set their options",
      'assert(CassetteDB.showLike == true and CassetteDB.coverEq == false)'),
     ("the options window builds all its controls", 'assert(#Cassette.UI.refreshers > 20, #Cassette.UI.refreshers); Cassette.UI.RefreshAll()'),

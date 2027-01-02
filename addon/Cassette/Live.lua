@@ -196,7 +196,8 @@ function JB:ApplyRecord(v)
       self:SendLook()
     end
   end
-  s.connected, s.everConnected, s.waitingSince, s.probeSince = true, true, nil, nil
+  s.connected, s.everConnected, s.waitingSince, s.probeSince, s.disconnectedAt = true, true, nil, nil, nil
+  if self.NoteStripGood then self:NoteStripGood() end
   if self.db.autoShow and s.playing and s.available then   -- hidden at login: music brings it up
     self.db.shown, self.db.autoShow = true, false
   end
@@ -526,9 +527,11 @@ local function checkConnection(now)
     -- we asked quietly and still heard nothing: now say so
     if now - s.probeSince > 8 then
       JB:Log("no answer from the companion, even to a check")
-      s.connected, s.waitingSince, s.probeSince = false, nil, nil
+      s.connected, s.waitingSince, s.probeSince, s.disconnectedAt = false, nil, nil, now
       JB:RefreshWidget()
-      JB:Send("H")   -- say where we are (more every 30 s while it lasts)
+      if JB.CycleStripPosition then JB:CycleStripPosition() end
+      JB:Send("H")   -- try the next edge/corner (more while it lasts)
+      JB:PollFast(4)
     end
   elseif (s.waitingSince and now - s.waitingSince > 8)
       or (s.playing and s.duration > 0 and JB:Position(true) > s.duration + 15) then
@@ -635,8 +638,13 @@ function JB:StartLive(isReload)
   C_Timer.NewTicker(3, function()
     local s = self.state
     if s.connected then return end
-    local every = (not s.everConnected and GetTime() - self.startTime < 60) and 3 or 30
-    if GetTime() - (self.lastSent or 0) >= every then self:Send("H") end
+    local fast = (not s.everConnected and GetTime() - self.startTime < 60)
+      or (s.disconnectedAt and GetTime() - s.disconnectedAt < 24)
+    local every = fast and 3 or 30
+    if GetTime() - (self.lastSent or 0) >= every - 0.1 then
+      if self.CycleStripPosition then self:CycleStripPosition() end
+      self:Send("H")
+    end
   end)
 end
 

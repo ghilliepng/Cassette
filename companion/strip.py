@@ -222,12 +222,30 @@ def _window_rgn_rects(hwnd):
         _g.DeleteObject(hrgn)
 
 
+def _coalesce_vertical(rects):
+    """Merge vertically contiguous rectangles sharing the same horizontal span (x1, x2).
+    GDI GetRegionData splits asymmetrical regions into horizontal scanline bands, so a single
+    monitor's visible area often arrives as stacked bands of identical width."""
+    if len(rects) < 2:
+        return list(rects)
+    ordered = sorted(rects, key=lambda r: (r[0], r[2], r[1], r[3]))
+    out = [ordered[0]]
+    for x1, y1, x2, y2 in ordered[1:]:
+        px1, py1, px2, py2 = out[-1]
+        if px1 == x1 and px2 == x2 and py2 >= y1:
+            out[-1] = (px1, py1, px2, max(py2, y2))
+        else:
+            out.append((x1, y1, x2, y2))
+    out.sort(key=lambda r: (r[1], r[0]))
+    return out
+
+
 def _candidate_origins(client, monitors, rgn_rects=None):
-    """Client-relative (ox, oy) top-lefts where the addon's strip can sit on screen.
-    Normally just [(0, 0)]. When a window spans asymmetrical monitors or uses SetWindowRgn
-    (like Offhand), client (0, 0) can sit in unmonitored void or a clipped cutout; intersecting
-    with each monitor individually before the window region preserves each monitor's top-left
-    even when GDI merges adjacent monitors into one horizontal band."""
+    """Client-relative (ox, oy) origins where the addon's strip can sit on screen.
+    For each visible monitor/region rectangle (x1, y1, x2, y2), yields up to 6 edge/corner
+    origins matching Strip.lua (topleft, bottomleft, bottomright, topright, topcenter,
+    bottomcenter), skipping interior GDI scanline seams. Prioritizes (0, 0) first, then other
+    top-left origins, then secondary edges/corners."""
     cx, cy, cx2, cy2 = client
     cw, ch = cx2 - cx, cy2 - cy
     if cw <= 0 or ch <= 0:
@@ -236,24 +254,62 @@ def _candidate_origins(client, monitors, rgn_rects=None):
     mon_rects = [r for m in monitors if (r := _intersect(client, m))] if monitors else [client]
     if not mon_rects:
         return [(0, 0)]
-    pts = []
+    primary, secondary = [], []
+
+    def add_primary(pt):
+        if pt not in primary:
+            if pt in secondary:
+                secondary.remove(pt)
+            primary.append(pt)
+
+    def add_secondary(pt):
+        if pt not in primary and pt not in secondary:
+            secondary.append(pt)
+
     for mp in mon_rects:
         sub = [mp] if rgn_rects is None else [r for rr in rgn_rects if (r := _intersect(mp, rr))]
+        sub = _coalesce_vertical(sub)
         for x1, y1, x2, y2 in sub:
-            if x2 - x1 < min_w or y2 <= y1:
+            rw, rh = x2 - x1, y2 - y1
+            if rw < min_w or rh <= 0:
                 continue
-            # Skip interior GDI scanline seams within the same monitor.
-            if any(ax1 <= x1 < ax2 and ay2 == y1 for ax1, ay1, ax2, ay2 in sub):
-                continue
-            pt = (x1 - cx, y1 - cy)
-            if pt not in pts:
-                pts.append(pt)
-    if not pts:
-        return [(0, 0)]
-    if (0, 0) in pts:
-        pts.remove((0, 0))
-        pts.insert(0, (0, 0))
-    return pts
+            strip_w = min(MAXSQ, rw)
+            rx_l = x1
+            rx_r = x2 - strip_w
+            rx_c = x1 + (rw - strip_w) // 2
+
+            def top_clear(px):
+                return not any(ax1 <= px < ax2 and ay2 == y1 for ax1, ay1, ax2, ay2 in sub)
+
+            def bot_clear(px):
+                return not any(ax1 <= px < ax2 and ay1 == y2 for ax1, ay1, ax2, ay2 in sub)
+
+            if top_clear(rx_l):
+                add_primary((rx_l - cx, y1 - cy))
+            if bot_clear(rx_l):
+                add_secondary((rx_l - cx, y2 - 1 - cy))
+            if bot_clear(rx_r):
+                add_secondary((rx_r - cx, y2 - 1 - cy))
+            if top_clear(rx_r):
+                add_secondary((rx_r - cx, y1 - cy))
+            if top_clear(rx_c):
+                add_secondary((rx_c - cx, y1 - cy))
+            if bot_clear(rx_c):
+                add_secondary((rx_c - cx, y2 - 1 - cy))
+
+    if (0, 0) in primary:
+        primary.remove((0, 0))
+        primary.insert(0, (0, 0))
+    pts = primary + secondary
+    return pts if pts else [(0, 0)]
+
+
+def _client_width(hwnd):
+    """Client width in physical pixels, or None if unavailable (e.g. stand-in handle)."""
+    r = wintypes.RECT()
+    if not _u.GetClientRect(hwnd, ctypes.byref(r)) or r.right <= 0:
+        return None
+    return r.right
 
 
 def _origins(hwnd):
@@ -284,9 +340,14 @@ def _readable_origins(windows):
     out, covers, folders = [], [], set()
     for w in up:
         cx, cy = _corner(w.hwnd)
-        pts = [(ox, oy) for ox, oy in _origins(w.hwnd)
-               if not any(left <= cx + ox < right and top <= cy + oy < bottom
-                          for left, top, right, bottom in covers)]
+        right_edge = _frame(w.hwnd)[2]
+        pts = []
+        for ox, oy in _origins(w.hwnd):
+            sx, sy = cx + ox, cy + oy
+            span = min(MAXSQ * SQ, max(1, right_edge - sx))
+            if not any(top <= sy < bottom and sx < right and left < sx + span
+                       for left, top, right, bottom in covers):
+                pts.append((ox, oy))
         if pts and w.folder not in folders:
             out.append((w, pts))
         covers.extend(_cover_rects(w.hwnd))
@@ -332,6 +393,10 @@ def _level(v):
 
 def decode(buf, w):
     """(seq, data bytes) for a readable message, else None."""
+    limit = min(MAXSQ, w, len(buf) // 4)
+    if limit < 2:
+        return None
+
     def square(i):
         o = i * 4  # pixel i of the top row
         return _level(buf[o + 2]), _level(buf[o + 1]), _level(buf[o])
@@ -343,7 +408,7 @@ def decode(buf, w):
     def need(n):
         while len(bits) < n:
             i = 2 + len(bits) // 3
-            if i >= MAXSQ:
+            if i >= limit:
                 return False
             s = square(i)
             if None in s:
@@ -380,6 +445,7 @@ class StripReader(threading.Thread):
         self.order = []    # the windows up at the last read, front to back
         self.last = {}     # window -> its last message
         self.origin = {}   # window -> last (ox, oy) where a message was read
+        self._tick = 0     # alternates full-origin probes on even ticks (10 Hz) vs primary-only (20 Hz)
 
     def run(self):
         while not self.stop.is_set():
@@ -413,13 +479,24 @@ class StripReader(threading.Thread):
         moved, self.order = order != self.order and max(len(order), len(self.order)) > 1, order
         if moved:
             return
+        probe_all = (self._tick % 2 == 0)
+        self._tick += 1
         for w, pts in items:
             prev = self.origin.get(w.hwnd)
             if prev in pts and pts[0] != prev:
                 pts = [prev] + [p for p in pts if p != prev]
-            for ox, oy in pts:
-                buf = grab(w.hwnd, MAXSQ * SQ, SQ) if (ox, oy) == (0, 0) else grab(w.hwnd, MAXSQ * SQ, SQ, ox, oy)
-                got = decode(buf, MAXSQ * SQ)
+            check_pts = pts if probe_all else pts[:1]
+            cw = _client_width(w.hwnd)
+            for ox, oy in check_pts:
+                if cw is not None:
+                    avail = cw - ox
+                    if avail < 2:
+                        continue
+                    gw = min(MAXSQ, avail) * SQ
+                else:
+                    gw = MAXSQ * SQ
+                buf = grab(w.hwnd, gw, SQ) if (ox, oy) == (0, 0) else grab(w.hwnd, gw, SQ, ox, oy)
+                got = decode(buf, gw)
                 if not got:
                     continue
                 self.origin[w.hwnd] = (ox, oy)

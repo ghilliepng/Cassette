@@ -9,7 +9,7 @@
 local _, JB = ...
 
 local UI = JB.UI
-local W, H, COL = 560, 600, 240
+local W, H, COL = 560, 700, 240
 
 local function apply()
   JB:ApplyLook()
@@ -61,6 +61,16 @@ function JB:StyleChoice(parent, width)
   return UI.Choice(parent, "Player style", layouts, width,
     function() return JB.db.layout end,
     function(v) JB.db.layout = v; apply() end)
+end
+
+function JB:StripChoice(parent, width)
+  local choices = { { "auto", "Auto" } }
+  for _, p in ipairs(self.STRIP_POSITIONS) do
+    choices[#choices + 1] = { p[1], p[2] }
+  end
+  return UI.Choice(parent, "Signal strip position", choices, width,
+    function() return JB:StripPosition() end,
+    function(v) JB:SetStripPosition(v) end)
 end
 
 function JB:CreateOptions()
@@ -144,9 +154,10 @@ function JB:CreateOptions()
     end), 18, 2)
   end
 
-  R.y = R.y - 12
+  R.y = R.y - 8
   R.add(UI.Heading(f, "Music app"), 16, 6)
-  R.add(JB:MusicChoice(f, COL), nil, 10)
+  R.add(JB:MusicChoice(f, COL), nil, 8)
+  f.stripChoice = R.add(JB:StripChoice(f, COL), nil, 10)
   -- the status can run to three lines: the buttons sit under it, wherever it ends
   local status = R.add(UI.Text(f, 11.5), 14, 6)
   status:SetWidth(COL)
@@ -188,7 +199,7 @@ function JB:RefreshOptionsStatus()
     if not s.account then text = text .. "\n" .. dim .. "Connect it for playlists, liked songs and search.|r" end
   else
     if self:MusicBeta() then text = text .. "\n" .. dim .. JB.BETA_NOTE .. "|r" end
-    text = text .. "\n" .. dim .. "Playlists, liked songs and search: Spotify only, for now.|r"
+    text = text .. "\n" .. dim .. "Playlists, liked songs and search: Spotify only.|r"
     if s.connected and not self:AppFollowsMusicApp() then
       text = text .. "\n" .. bad .. ("Update the app to use it with %s.|r"):format(self:MusicName())
     end

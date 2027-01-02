@@ -36,10 +36,6 @@ Works with **WoW Forever, Retail, Classic Era, MoP Classic and TBC Anniversary**
 - **Keeps itself up to date:** when there's a new version of the app, a window in game offers it
   (the tray says so too), and one click installs it without leaving the game.
 
-## Planned features
-
-- **Playlists and search for YouTube Music and Apple Music:** for now, these work with Spotify only.
-
 ## How it works (and why there's an app)
 
 WoW addons can't talk to other programs, so Cassette comes in two parts:
@@ -47,7 +43,8 @@ WoW addons can't talk to other programs, so Cassette comes in two parts:
 1. **The addon** draws the player in game.
 2. **The Cassette app** runs quietly in your system tray. It talks to your music app on your PC and
    hands the song, cover and lists to the addon. The addon passes your clicks back by drawing a
-   thin line of coloured pixels in the top-left corner of the screen, which the app reads.
+   thin line of coloured pixels at an edge of the screen (top-left by default, moving automatically
+   if covered), which the app reads.
 
 The app doesn't read or change the game's memory, inject anything, or press keys in the game.
 
@@ -139,11 +136,19 @@ In beta: it may not work fully yet. If something doesn't, please say on the Issu
 
 - Play it in the Apple Music app (or iTunes). Play, pause, skip, shuffle and volume work from
   the player.
-- **Playlists, liked songs and search** are Spotify's only, for now.
+- **Playlists, liked songs and search** are Spotify's only: the Windows Apple Music app doesn't
+  let other apps browse or start your music.
 
 Your Spotify sign-in is stored only on your PC, encrypted with your Windows account. Cassette
 talks only to Spotify, and to GitHub to look for new versions of the app. It sends nothing about
 you anywhere.
+
+## Troubleshooting
+
+- **HUD/FPS overlays covering a corner:** If an overlay (such as Razer Cortex, NVIDIA stats, MSI
+  Afterburner/RivaTuner, or Discord's overlay) covers the top-left corner of WoW, Cassette
+  automatically tries the other screen edges and corners until it finds a clear spot — or you can
+  pick one manually under **Signal strip position** in `/cassette options`.
 
 ## Commands
 
