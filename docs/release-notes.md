@@ -25,10 +25,11 @@ It should print this SHA-256:
 
 ### What's new
 
-- **HUD & FPS overlay fallback:** If an overlay (such as Razer Cortex, NVIDIA stats, MSI
-  Afterburner/RivaTuner, or Discord) covers the top-left corner of WoW, Cassette now automatically
-  moves its signal strip to another screen edge or corner until it gets through. You can also pick
-  any of the six edges/corners manually under **Signal strip position** in `/cassette options`.
-- **Docs & wording:** Clarified in the setup, options, and descriptions that playlists, liked songs,
-  and search are Spotify-only because YouTube Music and the Windows Apple Music app don't let other
-  apps browse or start playlists.
+- **Native Talking Heads dialogue ducking:** Cassette's dialogue volume reduction now covers WoW's
+  native Talking Heads (Retail) alongside the Spoken addon, using the same single toggle, volume
+  level, and hold-time settings. Overlapping Spoken and Talking Heads lines won't double-duck or
+  restore too early.
+- **Pause during cinematics and cutscenes:** New independent setting (on by default) that pauses
+  your music (Spotify, YouTube Music, or Apple Music) during in-engine cinematics and pre-rendered
+  movies and restores playback when they finish or are skipped—without restarting music if you were
+  already paused or manually changed playback during the cutscene.
