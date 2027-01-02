@@ -1010,7 +1010,7 @@ function JB:RefreshWidget()
   if s.muted then
     f.volText:SetTextColor(self:Colour("faint"))   -- (the speaker's cross says it's muted)
   elseif self.ducked then
-    f.volText:SetTextColor(0.71, 0.55, 1)   -- Spoken's purple: dipped while it reads
+    f.volText:SetTextColor(0.71, 0.55, 1)   -- purple: dipped during dialogue
   else
     f.volText:SetTextColor(self:Colour("icon"))
   end

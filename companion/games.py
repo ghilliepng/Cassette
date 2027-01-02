@@ -93,7 +93,7 @@ class Everyone:
 
 
 class Dips:
-    """Which games are asking for the music to dip (while Spoken reads in them), and how low. The
+    """Which games are asking for the music to dip (during dialogue), and how low. The
     lowest one counts. A game's dip ends when it says so, closes, reloads or stops asking, and
     nothing another game does ends it."""
 
@@ -123,3 +123,44 @@ class Dips:
         if asking:
             self.log(f"{game.name} {why} during a music dip")
             self.ask(game, 100)
+
+
+class Pauses:
+    """Which games are asking for the music to pause (during a cinematic or movie). Music
+    pauses when the first game asks, and resumes (if Cassette paused it and the player didn't
+    take over meanwhile) only once every game that asked has ended, closed or reloaded."""
+
+    def __init__(self, spotify, log):
+        self.spotify, self.log = spotify, log
+        self.lock = threading.Lock()
+        self.active = set()
+
+    def ask(self, game, on):
+        action = None
+        with self.lock:
+            had = game in self.active
+            if on:
+                was_empty = not self.active
+                self.active.add(game)
+                if was_empty:
+                    action = "pause"
+            else:
+                if not had:
+                    return
+                self.active.discard(game)
+                if not self.active:
+                    action = "resume"
+        if action == "pause":
+            self.log(f"cutscene pause on ({game.name})")
+            self.spotify.cutscene_pause()
+        elif action == "resume":
+            self.log(f"cutscene pause off ({game.name})")
+            self.spotify.cutscene_resume()
+
+    def end(self, game, why):
+        """The game closed or reloaded: its cutscene pause, if it has one, is over."""
+        with self.lock:
+            asking = game in self.active
+        if asking:
+            self.log(f"{game.name} {why} during a cutscene pause")
+            self.ask(game, False)

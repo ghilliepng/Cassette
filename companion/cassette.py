@@ -35,7 +35,7 @@ import updates   # noqa: E402
 import web       # noqa: E402
 import wowfind   # noqa: E402
 
-VERSION = "0.4.1"
+VERSION = "0.4.2"
 DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA", HERE), "Cassette")
 OLD_NAME = "Jukebox"  # the working name before release: its data and autostart are carried over
 CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
@@ -281,6 +281,7 @@ class Companion:
         self.spotify = spotify.Spotify(self.on_spotify, log, cfg.get("music_app"))
         self.mixer = spotify.Mixer(self.spotify, log, os.path.join(DATA_DIR, "duck.json"))
         self.dips = games.Dips(self.mixer, log)
+        self.pauses = games.Pauses(self.spotify, log)
         self.strip = strip.StripReader(self.on_message, self.on_windows, log)
         self.web = web.WebApi(os.path.join(DATA_DIR, "spotify.bin"), log)
         self.spotify.start_spotify = self.start_spotify
@@ -382,6 +383,7 @@ class Companion:
             self.tell_game_versions(game)
         else:
             self.dips.end(game, "closed")
+            self.pauses.end(game, "closed")
 
     def set_ready(self, game, ready):
         with self.windows_lock:
@@ -567,6 +569,7 @@ class Companion:
         self.set_open(game, True)   # (its window may be newer than the last look)
         if game.live.hello(nonce, mail, record, art, view, ppu, now - age):   # a new game session
             self.dips.end(game, "reloaded")   # starts undipped
+            self.pauses.end(game, "reloaded")  # starts unpaused
             if not same_path(self.cfg.get("last_game"), game.addon_dir):
                 self.remember(last_game=game.addon_dir)
         if cmd == "SHOT":
@@ -599,6 +602,7 @@ class Companion:
             if cmd in ("PG", "OP") and len(nums) >= 2:
                 game.browser.do({"PG": "page", "OP": "open"}[cmd], nums[0], nums[1], kind)
             elif cmd in ("PL", "PS") and len(nums) >= 2:
+                self.spotify.clear_cutscene_pause()
                 game.browser.do("play", nums[0], nums[1], cmd == "PS", kind)
             # the new page or the song changing answers these; a slow Spotify (search) mustn't
             # look like the companion stopped, so say we heard if nothing's out in a moment
@@ -610,6 +614,13 @@ class Companion:
             if args and args[0].isdigit():
                 self.dips.ask(game, int(args[0]))
             return  # no ack needed: the widget shows the dip itself
+        if cmd == "C":
+            if args and args[0] in ("0", "1"):
+                self.pauses.ask(game, args[0] == "1")
+            timer = threading.Timer(1.2, game.live.ack, (time.time(),))
+            timer.daemon = True
+            timer.start()
+            return
         if cmd != "H":
             log(f"{game.name}: command {cmd} {' '.join(args)}".rstrip())
         if cmd == "P":

@@ -38,27 +38,37 @@ Minimap = CreateFrame("Frame", "Minimap")
 '''
 
 
-def client(project, camelot, toc, dark=False):
+def client(project, camelot, toc, dark=False, talking_heads=False):
     lines = [MODERN, f"function GetBuildInfo() return 'v', 'b', 'd', {toc} end"]
     lines.append(f"WOW_PROJECT_ID = {project}")
     if camelot:
         lines.append("WOW_PROJECT_CAMELOT = 18")
     if dark:
         lines.append("LAYOUTS_HERE.TooltipDefaultDarkLayout = true; LAYOUTS_HERE.PortraitFrameTemplate = true")
+    lines.append("CinematicFrame = CreateFrame('Frame', 'CinematicFrame', UIParent); CinematicFrame:Hide()")
+    lines.append("MovieFrame = CreateFrame('Frame', 'MovieFrame', UIParent); MovieFrame:Hide()")
+    lines.append("function InCinematic() return false end")
+    if talking_heads:
+        lines.append("C_TalkingHead = { GetCurrentLineInfo = function() return nil end }")
+        lines.append("TalkingHeadFrame = CreateFrame('Frame', 'TalkingHeadFrame', UIParent); TalkingHeadFrame:Hide()")
+        lines.append("C_EventUtils = { IsEventValid = function() return true end }")
+        lines.append("function IsInCinematicScene() return false end")
+    else:
+        lines.append("C_EventUtils = { IsEventValid = function(ev) return ev ~= 'TALKINGHEAD_REQUESTED' and ev ~= 'TALKINGHEAD_CLOSE' end }")
     return "\n".join(lines)
 
 
 BARE = "InCombatLockdown, IsMetaKeyDown, GetBindingText, GetBindingAction, SaveBindings, GetCurrentBindingSet = nil, nil, nil, nil, nil, nil; CreateFont = nil"
 
-CLIENTS = [   # name, set-up, is it WoW Forever
-    ("WoW Forever 1.60.1", client(18, True, 16001, dark=True), True),
-    ("Classic Era 1.15.9", client(2, False, 11509), False),
-    ("TBC Anniversary 2.5.6", client(5, False, 20506), False),
-    ("MoP Classic 5.5.4", client(19, False, 50504), False),
-    ("retail 12.1.7", client(1, False, 120107, dark=True), False),
-    ("WoW Forever without the project constant", "function GetBuildInfo() return 'v', 'b', 'd', 16001 end", True),
-    ("another client without the project constant", "function GetBuildInfo() return 'v', 'b', 'd', 120107 end", False),
-    ("a bare client (nothing optional)", BARE, False),
+CLIENTS = [   # name, set-up, is it WoW Forever, has Talking Heads
+    ("WoW Forever 1.60.1", client(18, True, 16001, dark=True), True, False),
+    ("Classic Era 1.15.9", client(2, False, 11509), False, False),
+    ("TBC Anniversary 2.5.6", client(5, False, 20506), False, False),
+    ("MoP Classic 5.5.4", client(19, False, 50504), False, False),
+    ("retail 12.1.7", client(1, False, 120107, dark=True, talking_heads=True), False, True),
+    ("WoW Forever without the project constant", "function GetBuildInfo() return 'v', 'b', 'd', 16001 end", True, False),
+    ("another client without the project constant", "function GetBuildInfo() return 'v', 'b', 'd', 120107 end", False, False),
+    ("a bare client (nothing optional)", BARE, False, False),
 ]
 
 COMMON = r'''
@@ -74,6 +84,7 @@ _mock_fire("ADDON_LOADED", "Cassette"); _mock_fire("PLAYER_ENTERING_WORLD", true
 _mock_update(3)
 walk()
 assert(Cassette.isForever == FOREVER, "isForever " .. tostring(Cassette.isForever))
+assert(Cassette:HasTalkingHeads() == HAS_TH, "HasTalkingHeads " .. tostring(Cassette:HasTalkingHeads()))
 
 local function needs(text, where)
   assert(text, where .. ": no text")
@@ -142,13 +153,13 @@ assert((Cassette.stats.errors or 0) == 0, table.concat(Cassette.debugLog, "\n"))
 '''
 
 ok = True
-for name, setup, forever in CLIENTS:
+for name, setup, forever, has_th in CLIENTS:
     try:
         lua = lua51.LuaRuntime(unpack_returned_tuples=True)
         lua.execute(open(MOCK, encoding="utf-8").read())
         lua.execute(setup)
         lua.execute("CassetteDB = { setupDone = true, newsSeen = '0.4.0', shown = true }; FOREVER = "
-                    + ("true" if forever else "false"))
+                    + ("true" if forever else "false") + "; HAS_TH = " + ("true" if has_th else "false"))
         JB = lua.table()
         for file in lua.eval("ADDON_FILES").values():
             lua.eval("loadstring")(open(f"{ADDON_DIR}/{file}.lua", encoding="utf-8").read(), "@" + file)("Cassette", JB)

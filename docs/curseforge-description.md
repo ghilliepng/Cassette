@@ -20,8 +20,12 @@ Works with **WoW Forever, Retail, Classic Era, MoP Classic and TBC Anniversary**
   the music browser. Set them in Cassette's options under **Keybinds**, or in WoW's own Key Bindings page.
 - **Out of the way when you want:** a minimap icon shows or hides the player, and an option
   keeps it hidden at login until music starts.
-- **Quieter during dialogue:** with [Spoken](https://www.curseforge.com/wow/addons/spoken), your
-  music turns down while NPCs talk, and back up when they finish.
+- **Quieter during dialogue:** turns your music down while WoW's native Talking Heads (Retail) or
+  the [Spoken](https://www.curseforge.com/wow/addons/spoken) addon play NPC dialogue, and brings it
+  back up when they finish.
+- **Pauses during cinematics & cutscenes:** pauses your music during in-engine cinematics and
+  pre-rendered movies, and resumes when they finish or are skipped (without restarting if you were
+  already paused).
 - **Highly customisable:** six layouts (one opens when you point at it), three themes (Classic, Modern, EllesmereUI), any accent
   colour (including your class colour), plus adjustable size and background opacity, and an equalizer in place of the cover if you like.
 

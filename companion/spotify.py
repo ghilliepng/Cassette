@@ -65,6 +65,11 @@ class Spotify(threading.Thread):
         self.start_spotify = None       # play with no Spotify session: start it some other way
         self.tabs = browsertabs.TabCheck(log)   # YouTube Music in a browser: only YouTube tabs' sound
         self.held = False   # showing YouTube's video while another tab has the browser's controls
+        self._cutscene_paused = False   # Cassette paused playback for a cutscene (resume when it ends)
+        self._manual_pause_until = 0.0  # user just toggled to pause: don't misread stale PLAYING
+
+    def clear_cutscene_pause(self):
+        self._cutscene_paused = False
 
     def set_app(self, app):
         """Follow another app from the next look (about a third of a second). The one left behind
@@ -74,6 +79,8 @@ class Spotify(threading.Thread):
         if app != self.app:
             old, playing = self.session, self.player.playing
             self.app, self.held = app, False
+            self._cutscene_paused = False
+            self._manual_pause_until = 0.0
             self.log(f"following {players.NAMES[app]}")
             if old is not None and playing:
                 asyncio.run_coroutine_threadsafe(self._pause(old), self.loop)
@@ -134,12 +141,15 @@ class Spotify(threading.Thread):
                 self._set(replace(old, position=old.position_now(), sample=time.time(), playing=False,
                                   artist=hint, key=old.key + "|held"), "pause")   # (a new key: redrawn)
             self.session, self.held = None, True
+            self._cutscene_paused = False
             return
         self.held = False
         if app_id != self.app_id:
+            self._cutscene_paused = False
             self.log(f"music from {app_id}" if app_id else f"no {players.NAMES[self.app]} to follow")
         self.session, self.app_id = session, app_id
         if session is None:
+            self._cutscene_paused = False
             if old.available:
                 self._set(replace(Player(), volume=old.volume, muted=old.muted), "closed")
             return
@@ -148,6 +158,11 @@ class Spotify(threading.Thread):
         info = session.get_playback_info()
         now = time.time()
         playing = info.playback_status == PLAYING
+        if playing and not old.playing:
+            self._cutscene_paused = False
+            self._manual_pause_until = 0.0
+        elif not playing:
+            self._manual_pause_until = 0.0
         duration = max(0.0, _seconds(timeline.end_time) - _seconds(timeline.start_time))
         # Windows gives the position as of its last update; carry it forward to now
         position = _seconds(timeline.position)
@@ -216,12 +231,76 @@ class Spotify(threading.Thread):
     def command(self, name):
         asyncio.run_coroutine_threadsafe(self._command(name), self.loop)
 
+    def cutscene_pause(self):
+        asyncio.run_coroutine_threadsafe(self._cutscene_pause(), self.loop)
+
+    def cutscene_resume(self):
+        asyncio.run_coroutine_threadsafe(self._cutscene_resume(), self.loop)
+
+    async def _cutscene_pause(self):
+        s = self.session
+        if s is None or self.held:
+            self._cutscene_paused = False
+            return
+        try:
+            info = s.get_playback_info()
+            playing = info.playback_status == PLAYING
+        except Exception as e:
+            self.log(f"cutscene pause: couldn't read playback state: {e}")
+            self._cutscene_paused = False
+            return
+        if not playing or time.time() < self._manual_pause_until:
+            self._cutscene_paused = False
+            self.log("cutscene started: music was already paused")
+            return
+        try:
+            res = await s.try_pause_async()
+            paused = (res is not False)
+            if not paused and getattr(info.controls, "is_play_pause_toggle_enabled", False):
+                res = await s.try_toggle_play_pause_async()
+                paused = (res is not False)
+        except Exception as e:
+            self.log(f"cutscene pause failed: {e}")
+            self._cutscene_paused = False
+            return
+        if paused:
+            self._cutscene_paused = True
+            self.log(f"paused {players.NAMES[self.app]} for cutscene")
+        else:
+            self._cutscene_paused = False
+
+    async def _cutscene_resume(self):
+        if not self._cutscene_paused:
+            return
+        self._cutscene_paused = False
+        s = self.session
+        if s is None or self.held:
+            self.log("cutscene ended: music app unavailable, not resuming")
+            return
+        try:
+            info = s.get_playback_info()
+            playing = info.playback_status == PLAYING
+        except Exception as e:
+            self.log(f"cutscene resume: couldn't read playback state: {e}")
+            return
+        if playing:
+            return
+        try:
+            res = await s.try_play_async()
+            if res is False and getattr(info.controls, "is_play_pause_toggle_enabled", False):
+                await s.try_toggle_play_pause_async()
+            self.log(f"resumed {players.NAMES[self.app]} after cutscene")
+        except Exception as e:
+            self.log(f"cutscene resume failed: {e}")
+
     async def _command(self, name):
         s = self.session
         if s is None and self.held:
             self.log(f"{name}: not sent, the browser's controls are on another tab's sound")
             return
         if s is None:
+            if name in ("toggle", "play"):
+                self._cutscene_paused = False
             if name in ("toggle", "play") and time.time() - self.opened_at > 10:
                 self.opened_at = time.time()   # (one window, however often play is pressed)
                 if self.app == "spotify" and self.start_spotify:
@@ -231,6 +310,13 @@ class Spotify(threading.Thread):
                     players.open_app(self.app, self.log)
             return
         if name == "toggle":
+            was_playing = self.player.playing
+            try:
+                was_playing = s.get_playback_info().playback_status == PLAYING
+            except Exception:
+                pass
+            self._cutscene_paused = False
+            self._manual_pause_until = (time.time() + 1.5) if was_playing else 0.0
             await s.try_toggle_play_pause_async()
         elif name == "next":
             await s.try_skip_next_async()
